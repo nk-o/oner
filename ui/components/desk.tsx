@@ -5,7 +5,7 @@ import type { Plan, Ref } from './agent';
 import { letterOf } from './choose';
 import { Modal, overlaid, sending } from './controls';
 import { ActionHistory, type Direction } from './history.mjs';
-import { archived, cap, kept, place, recordKey, recordPath, useProjects, type Choice, type Note, type Project, type RecordItem, type Snapshot, type Values } from './model';
+import { archived, cap, kept, place, proposalKey, recordKey, recordPath, useProjects, type Choice, type Note, type Pending, type Project, type RecordItem, type Snapshot, type Values } from './model';
 import { change, lend, navigate, post, readSnapshot, saveMine, usePanel, type Mine, type Refusal } from './store';
 
 export const day = 864e5;
@@ -58,15 +58,15 @@ type Receipt = {done: Edit[]; problem?: string; retry?: boolean};
 export type Replay = {settings?: string; apply?: (data: Snapshot) => Snapshot; send: (data: Snapshot) => Promise<unknown>};
 type Action = Receipt & {page: string; record?: Ref; draft?: (undo: boolean) => void; replay?: Record<Direction, Replay>};
 const accountOf = (workspaces: Snapshot['workspaces']) => JSON.stringify(Object.entries(workspaces).map(([scope, w]) => [scope, w.version, w.memberId]).sort());
-type NewRecord = {uuid: string; title: string; project: string; kind: string; description?: string; next?: boolean; priority?: string | null; parentId?: string};
+type NewRecord = {uuid: string; title: string; project: string; kind: string; description?: string; next?: boolean; priority?: string | null; parentId?: string; parts?: string[]};
 export type Desk = ReturnType<typeof useDeskState>;
 export const DeskContext = createContext<Desk>(null!);
 export const useDesk = () => useContext(DeskContext);
 
 const stored = (item: RecordItem, key: string) =>
-  key === 'priority' ? priorityLevel(item.priority) : (item[key as keyof RecordItem] as string | undefined) || null;
+  key === 'parts' ? item.parts ?? [] : key === 'priority' ? priorityLevel(item.priority) : (item[key as keyof RecordItem] as string | undefined) || null;
 // Filing a document in a section, or choosing who sees a record, does not change it, so its date stays.
-const edited = (item: RecordItem, values: Values): RecordItem => ({...item, ...(!Object.keys(values).every(key => key === 'groupTitle' || key === 'visibleTo') && {updatedAt: new Date().toISOString()}),
+const edited = (item: RecordItem, values: Values): RecordItem => ({...item, ...(!Object.keys(values).every(key => ['groupTitle','visibleTo','parts'].includes(key)) && {updatedAt: new Date().toISOString()}),
   ...Object.fromEntries(Object.entries(values).map(([key, value]) => [key, key === 'priority' ? priorityOf(value) : value ?? undefined])),
   ...('status' in values && {statusType: undefined}),
   // In another section it stands first until it gets a place there.
@@ -78,7 +78,9 @@ const partial = (done: Edit[]) => done.length === 1 ? 'Changed · ' + done[0].it
 
 function changesFor(list: RecordItem[], values: Values | ((i: RecordItem) => Values)): Edit[] {
   return list.flatMap(item => {
-    const wanted = Object.entries(typeof values === 'function' ? values(item) : values).filter(([key, value]) => stored(item, key) !== value);
+    const wanted = Object.entries(typeof values === 'function' ? values(item) : values).filter(([key, value]) =>
+      key === 'parts' ? JSON.stringify(item.parts ?? []) !== JSON.stringify(value) : stored(item, key) !== value);
+    if (item.parts?.length && wanted.some(([key]) => key === 'project') && !wanted.some(([key]) => key === 'parts')) wanted.push(['parts', []]);
     // Reopening a local record also takes it out of the archive. Undo must put it back there.
     const status = wanted.find(([key]) => key === 'status')?.[1];
     if (!item.scope && archived(item) && status && !closed({status})) wanted.push(['bucket', homeBucket(item.kind)]);
@@ -105,6 +107,9 @@ function useDeskState() {
   }
   const [chosen, setChosen] = useState(new Set<string>());
   const [sorting, sort] = useState(false);
+  const [lit, light] = useState<{task?: string; plan?: string}>({});
+  useLayoutEffect(() => { if (lit.task || lit.plan) light({}); }, [place.project, place.tab, place.view, place.part]);
+  const pickedTask = lit.task ? ctx.product?.tasks.find(i => i.uuid === lit.task) : undefined;
   // The section of documents whose name is being written: `from` its old name, or a new one for `papers`.
   const [naming, setNaming] = useState<Naming>();
   // The documents a person placed last, which their lists do not fold away.
@@ -148,7 +153,9 @@ function useDeskState() {
   const unsorted = (i: RecordItem) => backlog(i) && i.bucket === 'review';
   const here = (i: RecordItem) => place.project ? i.project === ctx.project?.id : !place.group || projectFor(i.project)?.group === place.group;
   const theirs = (i: RecordItem, name: string | undefined = i.assignee) => !place.person || name === place.person && (!place.team || (i.scope ?? 'local').startsWith(place.team));
-  const pile = (test: (i: RecordItem) => boolean) => fold(items.filter(i => test(i) && here(i) && theirs(i)));
+  const on = place.tab === 'backlog' && place.part && ctx.product ? new Set(ctx.part ? [...ctx.part.own, ...ctx.part.touched] : ctx.product.loose) : undefined;
+  const matching = (test: (i: RecordItem) => boolean, anyPart = false) => items.filter(i => test(i) && here(i) && theirs(i) && (anyPart || !on || on.has(i)));
+  const pile = (test: (i: RecordItem) => boolean) => fold(matching(test));
   const writable = projects.filter(p => !p.readOnly && (!p.scope || p.shared && !!workspace(p.scope)?.version && !workspace(p.scope)?.readOnly));
   const canEdit = (i: RecordItem) => !i.readOnly && (!i.scope || !!i.shared);
   // Oner Cloud says who may: who added the record, and the workspace's owner.
@@ -194,7 +201,7 @@ function useDeskState() {
       // A failed section creation must not be followed by an edit that silently recreates it.
       for (const e of batch) if (paper(e.item) && ('groupTitle' in e.changes || 'project' in e.changes)) {
         const sections = data.projects.find(p => p.id === e.item.project)?.sections;
-        if (e.changes.groupTitle && sections && !sections.includes(e.changes.groupTitle)) {
+        if (typeof e.changes.groupTitle === 'string' && sections && !sections.includes(e.changes.groupTitle)) {
           refused.add(e);
           errors.push(new Error('The section was not saved. Try again.'));
         }
@@ -434,6 +441,7 @@ function useDeskState() {
   }
 
   // Register before saving finishes so a shortcut can follow a click without overtaking it.
+  // Saving that ends with a text names what was saved, when that is less than was asked.
   function track(text: string, saving: Promise<unknown>, undo: Replay, redo: Replay,
     {wait, silent, about, href}: {wait?: boolean; silent?: boolean; about?: NonNullable<Toast>['about']; href?: string} = {}) {
     const action = {page: location.pathname + location.search, done: [], replay: {undo, redo}};
@@ -444,7 +452,7 @@ function useDeskState() {
       if (!saved && said.current?.undo === notice.undo) show(null);
       if (saved && wait && !silent && !said.current && actions.top('undo') === step) show(notice);
     };
-    saving.then(result => finish(result !== false), () => finish(false));
+    saving.then(result => { if (typeof result === 'string') step.text = result; finish(result !== false); }, () => finish(false));
     return notice;
   }
 
@@ -472,7 +480,73 @@ function useDeskState() {
     await saving;
   }
 
-  async function patch(list: RecordItem[], values: Values, text?: string, queued: RecordItem[] = []) {
+  const decides = (p: Pending) => writer(p.scope) === p.decider && canEdit(p.item) && writable.some(project => project.id === p.project);
+  // Rejecting changes only the proposal. Accepting changes the task, so its Undo is an ordinary guarded edit.
+  // What comes back was decided by someone else first, or changed meanwhile: nothing was saved for it.
+  async function decide(list: Pending[], accept: boolean) {
+    const ids = new Set(list.map(proposalKey)), stale: Pending[] = [];
+    const remove = (data: Snapshot) => ({...data, proposals: data.proposals?.filter(p => !ids.has(proposalKey(p)))});
+    const decided = () => list.filter(p => ids.has(proposalKey(p)) && !stale.includes(p));
+    const skipped = (done: string) => (decided().length ? decided().length + ' ' + done + ', ' : '') + stale.length + (stale.length === 1 ? ' change skipped.' : ' changes skipped.');
+    if (!accept) {
+      let problem: string | undefined;
+      const named = () => { const list = decided(); return list.length === 1 ? 'Rejected · ' + list[0].item.title : list.length + ' changes rejected'; };
+      const send = (action: 'reject'|'reopen') => async () => {
+        const left = decided();
+        for (let sent = 0; left.length; sent++) {
+          const batch = left.filter(p => p.scope === left[0].scope).slice(0, 25);
+          try {
+            const answer = await post('/api/projects', {action: 'decide', team: workspace(batch[0].scope)!.version, [action]: batch.map(p => p.id)});
+            stale.push(...batch.filter(p => answer.stale.includes(p.id)));
+          } catch (error) {
+            if (!sent) throw error;
+            // What was saved before this keeps its way back.
+            for (const p of left) ids.delete(proposalKey(p));
+            throw Object.assign(error as Error, {partial: true});
+          }
+          left.splice(0, left.length, ...left.filter(p => !batch.includes(p)));
+        }
+        return !!decided().length;
+      };
+      const reject = {apply: remove, send: send('reject')}, saving = change(remove, async () => {
+        await reject.send().catch(error => {
+          if (!error.partial) throw error;
+          problem = error.message;
+        });
+        return !!decided().length && named();
+      }, true);
+      const notice = track(named(), saving,
+        {apply: data => ({...data, proposals: [...decided().map(({item, ...p}) => p), ...remove(data).proposals ?? []]}), send: send('reopen')}, reject);
+      await saving.catch(failed);
+      if (stale.length) problem ??= skipped('rejected');
+      // An Undo pressed meanwhile already reverses what was saved. Leave its Redo in reach.
+      if (problem && !said.current?.pending) show({text: problem, action: named(), alert: true, undo: decided().length ? notice.undo : undefined});
+      return stale;
+    }
+    const saving = change(data => withItems(remove(data), new Map(decided().map(p => [recordKey(p), i => edited(i, p.changes)]))), async () => {
+      let problem: string | undefined;
+      for (const [scope, group] of Map.groupBy(list, p => p.scope)) {
+        for (let at = 0; at < group.length; at += 25) {
+          const batch = group.slice(at, at + 25);
+          try {
+            const answer = await post('/api/projects', {action: 'decide', team: workspace(scope)!.version, accept: batch.map(p => p.id)});
+            stale.push(...batch.filter(p => answer.stale.includes(p.id)));
+          } catch (error) {
+            problem = (error as Error).message;
+            for (const p of group.slice(at)) ids.delete(proposalKey(p));
+            break;
+          }
+        }
+      }
+      if (!problem && stale.length) problem = skipped('accepted');
+      return {done: decided(), problem};
+    }, true);
+    remember(list.length === 1 ? 'Accepted · ' + list[0].item.title : list.length + ' changes accepted', list, saving);
+    await saving;
+    return stale;
+  }
+
+  async function patch(list: RecordItem[], values: Values | ((i: RecordItem) => Values), text?: string, queued: RecordItem[] = []) {
     const batch = changesFor(list.filter(canEdit), values);
     if (!text) {
       const {problem} = await apply(batch);
@@ -564,16 +638,16 @@ function useDeskState() {
   }
   // The uuid comes from the caller, so a retry after a lost answer finds the record instead of adding another.
   // The record shows at once, without the id it gets when it is saved.
-  async function put({uuid, title, project, kind, description = '', next, priority, parentId}: NewRecord, draft?: Action['draft']) {
+  async function put({uuid, title, project, kind, description = '', next, priority, parentId, parts}: NewRecord, draft?: Action['draft']) {
     const target = projectFor(project);
     if (!target) throw new Error('This project is no longer here.');
     const scope = target.shared ? target.scope : undefined, at = new Date().toISOString();
-    const item: RecordItem = {uuid, scope, shared: target.shared, id: '', project, title, description, kind, bucket: homeBucket(kind), status: 'To do', parentId,
+    const item: RecordItem = {uuid, scope, shared: target.shared, id: '', project, title, description, kind, bucket: homeBucket(kind), status: 'To do', parentId, parts,
       priority: priorityOf(priority ?? null), creator: writer(scope), comments: [], createdAt: at, updatedAt: at, whole: true};
     let problem: string | undefined;
     const saving = change(data => ({...data, items: data.items.some(i => i.uuid === uuid && i.scope === scope) ? data.items : [...data.items, item],
       ...(next && !problem && {next: [...data.next ?? [], {uuid, scope}]})}), async () => {
-      await save({action: 'create', uuid, project, kind, title, description, parentId}, target);
+      await save({action: 'create', uuid, project, kind, title, description, parentId, parts}, target);
       if (priority) await save({action: 'edit', uuid, changes: {priority}, before: {priority: null}}, target);
       if (next) {
         try { await saveMine({action: 'next', uuid}, scope); }
@@ -843,8 +917,8 @@ function useDeskState() {
 
   return {writer, isMe, toast, show, pause, resume, commands, failed, track, outdate, copy, manual, setManual, sorting, sort, naming, setNaming, chosen, clear: () => setChosen(new Set()),
     choose: (ids: string[], on: boolean) => setChosen(set => { const next = new Set(set); for (const id of ids) on ? next.add(id) : next.delete(id); return next; }),
-    next, isNext, canQueue, backlog, unsorted, here, theirs, pile, writable, home, canEdit, canHide, family, patch, set, restore, arrange, landed, writes, toNext, fromNext, reorder, answer, create, put, say, hold, write, file, addTo,
-    notes, noteField, offer, addNotes, editNote, removeNote, noteProject, noteToTask, named, unprefixed};
+    next, isNext, canQueue, backlog, unsorted, here, theirs, matching, pile, writable, home, canEdit, canHide, family, patch, set, restore, arrange, landed, writes, toNext, fromNext, reorder, answer, create, put, say, hold, write, file, addTo,
+    lit, light, pickedTask, decide, decides, notes, noteField, offer, addNotes, editNote, removeNote, noteProject, noteToTask, named, unprefixed};
 }
 
 export function DeskProvider({children}: {children: ReactNode}) {

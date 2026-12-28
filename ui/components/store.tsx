@@ -1,5 +1,5 @@
 import { useSyncExternalStore } from 'react';
-import { isPage, projectWrite } from '../project-model.mjs';
+import { findProject, isPage, projectWrite } from '../project-model.mjs';
 import { projectDrafts } from '../project-drafts.js';
 import type { Plan } from './agent';
 import type { Desk } from './desk';
@@ -78,7 +78,7 @@ images.onmessage = () => void wake();
 let request = 0;
 let pending = false;
 // What the page last read from Oner Cloud: an outage under the same account keeps it on screen.
-let team: Pick<Snapshot, 'projects'|'items'|'workspaces'|'groups'|'order'|'teamOrder'> | undefined;
+let team: Pick<Snapshot, 'projects'|'items'|'workspaces'|'groups'|'order'|'teamOrder'|'proposals'> | undefined;
 // The last answer, while the page still holds it as it came: the panel then only says that nothing changed.
 let answered: {tag: string; data: Snapshot} | undefined;
 
@@ -132,11 +132,21 @@ function foresee(event: Event) {
   }, event.type === 'pointerdown' ? 0 : 60);
 }
 
+// The map read last is asked for along with pages that need none, so going between them reads nothing anew.
+let mapped: string | undefined;
+function mapFor(data?: Snapshot) {
+  const id = opened ? data?.items.find(isOpen)?.project : place.project && data && findProject(data.projects.map(p => p.id), place.project);
+  const known = (id?: string | false) => data?.projects.find(p => p.id === id && p.mapped)?.id;
+  return mapped = known(id) ?? known(mapped);
+}
+
 async function update() {
   const id = ++request;
   // The page asks for its first snapshot while this script is on its way; the same address picks up that answer.
   const early = !saved && document.querySelector<HTMLLinkElement>('link[as=fetch]')?.href;
   const url = new URL(early || '/api/projects', location.origin);
+  const map = mapFor(saved);
+  if (map) url.searchParams.set('map', map);
   pending = true;
   void readText(id);
   try {
@@ -147,16 +157,18 @@ async function update() {
     if (!result) return publish({lost: false, waiting: false, minute: Math.floor(Date.now() / 6e4)});
     if (result.cloud !== 'signed_in') team = undefined;
     else if (!result.cloudUnavailable) {
-      team = {projects: result.projects.filter(p => p.shared), items: result.items.filter(i => i.shared), workspaces: result.workspaces,
+      team = {projects: result.projects.filter(p => p.shared), items: result.items.filter(i => i.shared), workspaces: result.workspaces, proposals: result.proposals,
         groups: result.groups?.filter(g => g.shared), teamOrder: result.teamOrder, order: Object.fromEntries(Object.entries(result.order ?? {}).filter(([id]) => id.startsWith('team:')))};
     } else if (team && Object.values(team.workspaces).some(w => w.version === result.cloudUnavailable)) {
-      Object.assign(result, {projects: [...result.projects, ...team.projects], items: [...result.items, ...team.items], workspaces: team.workspaces,
+      Object.assign(result, {projects: [...result.projects, ...team.projects], items: [...result.items, ...team.items], workspaces: team.workspaces, proposals: team.proposals,
         groups: [...result.groups ?? [], ...team.groups ?? []], teamOrder: team.teamOrder, order: {...team.order, ...result.order}});
     }
     const tag = response.headers.get('ETag');
     latest = saved = withText(result);
     answered = tag ? {tag, data: saved} : undefined;
     publish({data: readData(), lost: false, waiting: false});
+    // The page shows what came, also when the map it turns out to need does not.
+    if (mapFor(saved) !== map) await wake();
   } catch (error) {
     // A newer request answers for the page on screen.
     if (request === id) throw error;
@@ -244,7 +256,11 @@ let shown = at();
 function readData() {
   projectData(latest!);
   readLocation();
-  const {item, project, group} = projectData(latest!);
+  const {item, project, group, product, part} = projectData(latest!);
+  if (!opened && place.part && !part && (!project?.mapped || product) && !(place.tab === 'backlog' && place.part === 'none' && project?.mapped)) {
+    const old = state.data?.maps.get(place.project!)?.byId.get(place.part);
+    place.part = old?.path.findLast(p => product?.byId.has(p.id))?.id;
+  }
   const now = item ? recordPath(item) : location.pathname === '/chats' || opened || place.project && !project || place.group && !group ? at() : settings === undefined ? placePath(place) : settingsPath(settings);
   if (now !== at() || item && !history.state?.record) {
     const entry = item && {behind: behind ?? placePath({project: item.project, tab: 'today'}), record: {uuid: item.uuid, scope: item.scope}};

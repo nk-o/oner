@@ -19,6 +19,7 @@ The page has the same addresses on this computer, in Oner Cloud and, after `oner
 | --- | --- |
 | `/`, `/backlog`, `/documents`, `/history`, `/archive` | A list of every project. `?person=<name>` keeps one person's work, `&team=` with the start of a scope only that team's. |
 | `/project/<name>-<digits>`, with a list as `/backlog` after it | A project. The digits are the last 12 of its id, or all of a shorter one. `personal` has none. |
+| `/project/<name>-<digits>/product` | One team project's map. `?part=<id>` opens a level; `view=features` opens Features, `view=map` the map. On `/backlog`, `?part=<id>` keeps tasks about that part and those that touch it; `part=none` keeps tasks without a known part. |
 | `/group/<name>-<digits>`, with a list as `/backlog` after it | The records of every project the person keeps in a group. |
 | `/task/<id>/<title>`, `/doc/<id>/<title>` | A team record by its id, such as `ONER-30`, or its uuid. |
 | `/local/task/<id>/<title>`, `/local/doc/<id>/<title>` | A personal record. Its id can be the same as a team record's. |
@@ -209,6 +210,8 @@ Changes to `POST /api/projects`:
 | --- | --- | --- |
 | `create` | `uuid`, `project`, `title`, `kind`, `description`, and optionally `groupTitle` | both |
 | `edit` | `uuid`, `before`, `changes`; a field whose value moved on comes back in `conflicts` with status 409 | both |
+| `map` | `team`, `project`, `parts`, `before` as below; answers `{ id }` | team only |
+| `decide` | `team`, `accept?`, `reject?`, `reopen?` as in `POST /api/proposals/decide`; answers `{ stale: string[] }` | team only |
 | `comment` | `uuid`, `id`, `text`; an answer adds `answerTo` and, when a ready one was picked, its label as `choice`, whose status an open record then takes; `oner mcp` adds `client`, `executor`, `agentActivity` and `question` | both |
 | `attach` | `operation`, `uuid`, `title`, `localFile`: lists a file already uploaded to `/api/project-media` among the record's `attachments`; sent by `oner mcp` and `oner projects` | local only |
 | `next` | `uuid`, and `after`: the uuid to stand behind, `null` for the top, left out for the end; `remove: true` takes the record out | both |
@@ -241,6 +244,32 @@ A mismatch answers 409 and saves none of the change.
   reorder. Other members' private documents follow renames but keep a section the writer deletes.
 - `group` deletion on this computer only: `{ name, description, rules, projects: string[] }`. The
   details and all rules must match, and `projects` must contain the same project ids in any order.
+
+### Product map
+
+Only in Oner Cloud. In the snapshot each project has `mapped`, the number of parts (an older
+server leaves it out). `GET /api/projects?map=<team project id>` adds `map: Part[]` to that project,
+without `code`. The tag covers the map. The app's server passes `map` on with `item` and `scope`.
+
+A part has `id` (stable lowercase words joined by hyphens, never `none`), `parent` (another id or null), `name`,
+`what`, `zone` (top level only), `place` (number or null, then by name, null last), `icon`, `note`,
+`course` (`develop`, `keep`, `leave` or null), `keep` (up to 20 `{ text, why? }`), `uses` (what it
+takes from other parts, by id), `since` (day or null) and `checkedAt` (time or null). A leaf below
+the top is a feature. Missing parents make top parts; missing links and placements are not shown.
+
+Team records have `parts`, up to 12 different part ids in their project. The first is what the task
+is about, the rest what it also touches. `create` and `edit` take the list; `before.parts` treats null
+as `[]`. Placing a task alone leaves `updatedAt` alone. Moving it to another project clears the list
+unless the edit names new parts. Removing a part leaves its id on the records.
+
+### Changes to confirm
+
+Only in Oner Cloud. The snapshot's `proposals` lists open changes on records this member sees:
+`{ id, uuid, scope, project, changes, before, reason, news?, author, executor, decider, createdAt }`.
+`uuid` names the record. `author` and `decider` are member names. The server reads `before`
+when the agent proposes the change. Accepting it checks those values, applies the edit as the
+person and leaves an agent note with the reason and who proposed and confirmed it. Undo edits
+the record back. Undo of a rejection reopens the proposal instead.
 
 ### Team chats
 
@@ -307,7 +336,10 @@ loopback redirect; the authorization server describes itself at
 | `PATCH /api/me` | `{ name }` renames the signed-in member, also as creator, author and assignee of what they have. A name another member has answers 409. |
 | `POST /api/me/avatar?name=avatar.png`, `DELETE /api/me/avatar` | An image body, as for a logo, replaces the member's avatar; `DELETE` removes it. |
 | `GET /api/projects`, `GET /api/projects/{id}` | The projects the member may see, and one with repositories and rules. A hidden project answers 404. |
-| `GET /api/projects?item=&scope=` with `X-Profile` | The team part of the app's snapshot in one request: `{ projects, items, workspaces }` as above, the open `item` read whole. The app's server reads team data this way. `If-None-Match` answers 304 when nothing changed. |
+| `GET /api/projects/{id}/map` | `{ parts, commits }`, with each part's `code` (path patterns) and the commit last compared by repository. |
+| `PATCH /api/projects/{id}/map` | `{ parts?, checked?, commits?, before? }` answers `{ parts: count, loose? }`. `parts` changes fields by id, null removes a part; `uses` changes links by id, null removes one. `keep` and `code` replace lists. `before` guards the named fields or, with null, absence; a mismatch refuses the call with 409. `checked` names parts compared with code. An agent's change to a part checks it too, unless it only moves the part or changes its icon. Up to 300 edits and 300 checks, 3,000 parts, six levels. A new part needs a name. Bad links, loops of parents and removing a parent without moving or removing its children answer 400. |
+| `POST /api/proposals/decide` | `{ accept?, reject?, reopen? }`: lists of proposal ids, 25 in all. Answers `{ stale: string[] }`, the ids in `accept` and `reject` this person's decision did not apply: the record moved on, or someone else decided first. A second decision changes nothing. `reopen` brings back rejected proposals. People only: a client gets 403. |
+| `GET /api/projects?item=&scope=` with `X-Profile` | The team part of the app's snapshot in one request: `{ projects, items, workspaces, proposals }` as above, the open `item` read whole. The app's server reads team data this way. `If-None-Match` answers 304 when nothing changed. |
 | `GET /api/projects?record=&scope=` with `X-Profile` | `{ item }`, one team record in full, by its id or uuid; `scope` may be left out. An older Oner Cloud answers with the snapshot, and the app's server then reads the record from `?item=`. |
 | `POST /api/projects`, `PATCH /api/projects/{id}` | `{ operation, name, purpose?, members? }` creates, and `{ name?, purpose?, members? }` changes. A `group` there, a group's id or `null`, is how Oner 0.21 moves a project in the member's own list; `POST /api/order` does it now. `members` holds member ids, the writer always among them, or `null` for the whole workspace. |
 | `PATCH /api/projects/{id}/entries` | `{ uses?, rules?, repos? }`, each an object by project id, rule name or repository, adds, changes or, with `null`, removes single entries. A repository without a `role` keeps the one it has. Two people changing different ones both keep theirs. A repository another project has answers 409. |
@@ -356,9 +388,18 @@ such a field is `null`. A repository without a role has the role `""`.
 | `comment_record`, `create_project`, `edit_project` | `{ id }`. |
 | `read_project`, and `brief.project` of `start_work` | The project with `uses`, the ids of projects it uses, and `usesFor`, what for by those ids. `edit_project` replaces `uses` and changes the notes `usesFor` names, an empty one removing its note. In Oner Cloud links to projects the member cannot see are left out and stay. |
 | `list_groups`, `create_group`, `edit_group`, `arrange_projects`, only in Oner Cloud | The groups, and changes to them and to the order of the list. |
+| `read_map`, only in Oner Cloud | `{ project, part?, guide? }` answers `{ commits, parts }` with the top parts and `inside` names by id, or the named part with its `path`, everything below it, `usedBy` and open `tasks` (`id`, `title`, `status`). An empty map or `guide: "true"` adds the guide. |
+| `edit_map`, only in Oner Cloud | `project`, and `parts`, `checked` and `commits` of `PATCH /api/projects/{id}/map`; answers `{ parts: count, loose? }`, with open tasks left without a part. |
+| `propose_changes`, only in Oner Cloud | `{ operation, project, executor, decider?, items }`, up to 100 `{ record, changes, reason, news? }`. `decider` names a member who sees the project and every record a change names, the caller by default. `changes` takes `title`, `status`, `kind`, `bucket`, `priority`, `plan`, `parentId` as in `edit_record`. A new proposal replaces the open one on that record. Answers `{ proposed, skipped: [{ record, why }] }`, skipping changes already in place or rejected before without anything new in `news`. Retrying the operation returns the same answer. |
 | `edit_sections` | `{ id, sections }`. |
 | `order_documents` | `{ id, places }`. |
 | `list_tasks`, only in Oner Cloud | Lines of `{ id, project, repo, outcome?, goal, next?, disposition, attempt?, closed?, updatedAt }`: `attempt` is the state of the latest one, `closed` the day. |
+
+In Oner Cloud `find_project`, `read_project` and `brief.project` add `map`, top names by id, when
+there is a map. `start_work` also gives `parts` with each placed part's `id`, `path`, `what`, `course`,
+`keep`, `uses` and `code`, including the course and rules above it. On a mapped task, `end_work` with
+`done` answers 409 `map` once if none of this member's agents checked a part since starting; the
+session stays open and the next call goes through.
 
 ## Compatibility
 

@@ -611,7 +611,7 @@ a.o-chip { display: inline-flex; align-items: center; }
 .o-big > :is(.logo,.project-mark,.o-tile) { width: 56px; height: 56px; margin: 2px; border-radius: 28%; font-size: 25px; line-height: 1; }
 .o-tile { display: grid; place-items: center; background: #ededf0; color: #45454b; }
 .o-ref { justify-content: center; min-height: 28px; max-width: 100%; margin-top: 4px; padding: 0 7px; border-radius: 9px; font-size: 17px; line-height: 24px; font-weight: 590; letter-spacing: -.02em; color: var(--ink); text-align: center; text-wrap: balance; overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
-.o-ident > small { margin-top: 1px; font-size: 13px; }
+.o-ident > small { margin-top: 1px; font-size: 13px; text-align: center; }
 .o-ident > .o-stand { margin-top: 12px; }
 .o-up { display: flex; align-items: center; gap: 2px; padding: 0 5px 0 7px; border-radius: 7px; font-size: 13.5px; line-height: 20px; font-weight: 450; color: var(--quiet); }
 .o-up:hover { color: var(--ink); text-decoration: underline; text-underline-offset: 3px; text-decoration-color: #0004; }
@@ -757,6 +757,47 @@ a.o-chip { display: inline-flex; align-items: center; }
 :is(.o-beside,.o-setup) .o-ident > .image-action { min-height: 32px; margin-top: 8px; padding: 4px 13px; border-radius: 16px; background: #fff; box-shadow: var(--lift); font-size: 13.5px; }
 .o-line-fact:has(> input:focus-visible) { outline: 2px solid #6b54b5; outline-offset: -2px; }
 .o-box .o-line-fact[data-inside] { padding-left: 24px; }
+
+/* Proposed changes */
+.o-piles, .o-types > .o-piles { display: flex; flex-wrap: wrap; gap: 8px; margin: 0 -10px 22px; }
+.o-types > .o-piles { margin: 0 0 0 -10px; }
+.o-piles .o-fresh { flex: 1 1 224px; width: auto; margin: 0; padding: 6px 12px; }
+.o-row.o-confirm { align-items: center; width: calc(100% + 20px); font-size: 15px; padding-left: 14px; gap: 16px; text-align: left; overflow-wrap: anywhere; }
+.o-confirm > .lucide { margin-left: auto; color: var(--quiet2); }
+.o-sorter.o-review { padding: 0; place-items: stretch; grid-template-rows: minmax(0,1fr); }
+.o-review > .o-round { z-index: 2; }
+.o-sorter.o-review > .o-toast { position: static; translate: none; margin: 10px auto 18px; }
+.o-decisions { padding: 0 30px 40px; overflow: auto; scrollbar-gutter: stable both-edges; overflow-wrap: anywhere; scroll-padding: 144px 0 24px; }
+.o-decisions:hover { scrollbar-color: #0003 transparent; }
+.o-decisions:not([data-empty]) header { position: sticky; top: 0; z-index: 1; margin: 0 -14px 8px; padding: 48px 58px 24px 14px; background: linear-gradient(var(--page) calc(100% - 16px), #fdfdfd00); }
+.o-decisions[data-empty] { display: grid; align-items: center; }
+.o-decisions[data-empty] h1 { justify-content: center; }
+.o-proposer { display: flex; align-items: center; gap: 8px; margin-top: 6px; color: var(--quiet2); font-size: 14px; }
+.o-decisions h2 .o-decide { margin-left: auto; flex: none; }
+.o-decisions h2 .o-chip { letter-spacing: -.012em; background: var(--fill1); box-shadow: none; }
+.o-decisions h2 .o-chip:hover { background: var(--fill2); }
+.o-decisions article { display: grid; grid-template-columns: auto minmax(0,1fr) auto; padding: 13px 10px; gap: 10px 14px; }
+.o-decisions article > div > a { font-size: 16px; font-weight: 540; letter-spacing: -.02em; }
+.o-decisions article > div > a:hover { text-decoration: underline; text-underline-offset: 3px; }
+.o-difference, .o-difference > span { display: flex; align-items: center; gap: 6px; }
+.o-difference { flex-wrap: wrap; margin-top: 4px; color: var(--quiet2); font-size: 14px; }
+.o-difference > span { min-width: 0; }
+.o-difference > span:last-child { color: var(--ink); }
+.o-decisions .prose { font-size: 14px; line-height: 1.46; margin-top: 5px; color: var(--quiet2); }
+.o-decisions strong { display: block; font-weight: 540; margin-top: 9px; font-size: 14px; }
+.o-decisions strong + .prose { margin-top: 1px; }
+.o-decide { display: flex; align-items: center; gap: 4px; }
+.o-decide button:not(.o-chip) { min-height: 34px; border-radius: 17px; color: var(--quiet2); }
+.o-decide button:not(.o-chip):hover { background: var(--fill2); color: var(--ink); }
+@media (max-width: 620px) {
+  .o-decisions { padding-inline: 18px; scrollbar-gutter: auto; }
+  .o-decisions:not([data-empty]) header { padding-top: 24px; }
+  .o-decisions h1 { font-size: 23px; }
+  .o-decisions h2 { flex-wrap: wrap; } .o-decisions h2 > span:first-child { max-width: calc(100% - 40px); } .o-decisions h2 .o-decide { flex-basis: 100%; margin-top: 6px; }
+  .o-decisions article { grid-template-columns: auto minmax(0,1fr); gap: 9px 11px; }
+  .o-decide { grid-column: 2; }
+  .o-decide button.o-chip, .o-decide button:not(.o-chip) { min-height: 38px; border-radius: 19px; }
+}
 
 /* One card at a time */
 .o-sorter { position: absolute; inset: 0; z-index: 8; display: grid; grid-template-columns: minmax(0,1fr); place-items: center; padding: 40px 28px; background: var(--page); overflow: auto; animation: fade .14s ease-out; }
@@ -967,16 +1008,24 @@ a.o-chip { display: inline-flex; align-items: center; }
   .o-sheet .o-deal-foot > .o-deal-acts { flex: 1; }
   .o-sheet .o-deal-foot > .o-deal-more { flex: none; margin: 0; }
 }
+/* The sheet names the changes to confirm, so they start with who asks. It stays as tall as the window: once one is answered, the next takes its place there. */
+.o-sheet:has(> .o-review) { min-height: 100%; }
+.o-sheet > .o-review, .o-sheet .o-decisions { flex: 1; }
+.o-sheet .o-decisions { padding: 14px 20px 24px; scroll-padding: 12px 0; overscroll-behavior: contain; }
+.o-sheet .o-decisions:not([data-empty]) h1 { display: none; }
+.o-sheet .o-decisions:not([data-empty]) header { position: static; margin: 0 0 8px; padding: 0; }
+.o-sheet .o-proposer { margin: 0; }
 .o-sheet .o-notes form { margin: 10px 12px 5px; }
 .o-sheet .o-notes-list { max-height: none; padding: 0 12px; }
 .o-sheet .option { flex: none; min-height: 44px; font-size: 15px; }
 .o-sheet .o-seek { min-height: 42px; }
+.o-sheet > .o-flyout > .o-line-fact:not([data-quiet]) { min-height: 44px; font-size: 15px; color: var(--ink); }
 .o-sheet > .subtasks > small { padding-inline: 8px; }
 .o-sheet .tips { display: none; }
 /* A finger needs more room than a sign or a short word takes. */
-.o-tray .o-sheet :is(.actions button, .o-drop) { min-height: 40px; }
-.o-sheet :is(h3 > .o-act, .o-caption > .o-act, button[aria-label="Close search"]) { position: relative; }
-.o-sheet :is(.o-can > .o-act, h3 > .o-act, .o-caption > .o-act, button[aria-label="Close search"], .o-toggle)::after { content: ''; position: absolute; inset: calc((100% - 44px) / 2); }
+.o-tray .o-sheet :is(.actions button, .o-drop, .o-decide button) { min-height: 40px; }
+.o-sheet :is(h3 > .o-act, .o-line-fact > .o-act, .o-caption > .o-act, button[aria-label="Close search"]) { position: relative; }
+.o-sheet :is(.o-can > .o-act, h3 > .o-act, .o-line-fact > .o-act, .o-caption > .o-act, button[aria-label="Close search"], .o-toggle)::after { content: ''; position: absolute; inset: calc((100% - 44px) / 2); }
 .o-sheet :is(input:not([type=checkbox],[type=radio]),textarea) { font-size: 16px; }
 /* Save stands over the end of a long form, and the line being typed keeps clear of it. Without room for both Save waits at the end. */
 .o-sheet > :has(.edit-project) { scroll-padding-bottom: 52px; }

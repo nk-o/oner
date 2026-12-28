@@ -15,7 +15,7 @@ import { loadMarkdown, markdownModule } from './store';
 import { desktop } from './settings-desktop';
 
 // A comment reads as it was written until the module that draws it is here, and when that cannot load.
-function CommentText({text,item}: {text:string; item:RecordItem}) {
+export function CommentText({text,item}: {text:string; item:RecordItem}) {
   const host = useRef<HTMLDivElement>(null);
   const body = clean(text);
   const [ready,setReady] = useState(!!markdownModule);

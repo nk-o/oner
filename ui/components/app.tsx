@@ -15,12 +15,13 @@ import { Notes } from './notes';
 import { OnPage, RecordPage } from './page';
 import { People, useMedia } from './people';
 import { BesideList } from './place';
+import { ProductSwitch } from './product';
 import { Mark } from './rows';
 import { Settings } from './settings';
 import { Phone, Sheet, useSheet } from './sheet';
 import { ShelfProvider, useShelf } from './shelf';
 import { Side, useSideWidth } from './side';
-import { context, leave, load, navigate, usePanel } from './store';
+import { context, leave, load, navigate, usePanel, wake } from './store';
 import { Unsaved } from './unsaved';
 import { EventsProvider, inColumns, useView } from './view';
 import { Sorter, Tabs, View } from './views';
@@ -68,7 +69,7 @@ function LostProject() {
 function Shell() {
   const page = usePanel(state => state.page), waiting = usePanel(state => state.waiting);
   const {item, project, group} = useProjects();
-  const {sorting, sort, clear} = useDesk(), {settings: arranged, stays} = useShelf();
+  const {sorting, sort, clear, writable} = useDesk(), {settings: arranged, stays} = useShelf();
   const {grouping} = useView(), wall = place.tab === 'backlog' && grouping === 'columns', size = useSideWidth();
   const chatting = !!chatPage && !address, chats = useChatIndex(chatting);
   // `over`: their button brought the notes back over a page that had taken their place.
@@ -80,6 +81,8 @@ function Shell() {
   const [drawer, setDrawer] = useState(false);
   const opened = !!address, here = JSON.stringify([place, agents, !!chatPage]);
   const lost = place.project ? !project : !!place.group && !group;
+  const unreachable = usePanel(state => state.lost);
+  const loadingMap = !!project?.mapped && !project.map && (place.tab === 'product' || place.tab === 'backlog' && !unreachable);
   // About a page that is not there the sidebar has nothing to say.
   const nothing = chatting || !waiting && (opened ? !item : lost), docked = beside.docked && !nothing;
   // The settings of a group, opened from the list of projects, lie over the page, and over them what a change made there says, with its Undo.
@@ -110,16 +113,16 @@ function Shell() {
       {chatPage ? <Chats key={chats?.version} url={chatPage} active={chatting && settings === undefined} projects={showProjects}/> : <><div className="o-bar" inert={opened}><span className="o-from"><button type="button" className="o-round o-burger" aria-label="Projects" onClick={showProjects}><PanelLeft size={18}/></button>
           {/* The sidebar says where the person is; without it the name stands here and brings the sidebar back. */}
           {!docked && (project || group) && <button type="button" className="o-pill" aria-expanded={beside.shown} aria-controls="beside" onClick={event => beside.turn(true, event.currentTarget)}>{project && <Mark id={project.id}/>}<span>{(project ?? group)!.name}</span></button>}</span>
-        <Tabs/><span className="o-to"><Unsaved/>{!docked && <People bar/>}
+        <Tabs/><span className="o-to"><Unsaved/>{place.tab === 'product' && project?.mapped ? <ProductSwitch/> : !docked && <People bar/>}
           {noted && <Sheet label="Notes" open={shown} setOpen={setNotes} trigger={<button type="button" className="o-round o-notes-btn" aria-label="Notes"><StickyNote size={18}/></button>}>
             <Notes close={() => setNotes(false)}/></Sheet>}</span></div>
       <div className="o-page" key={here} inert={opened}><div className={wall ? 'o-wall' : 'o-col'}>
         {!lost && !opened && !sorting && settings === undefined && <h1 className="sr-only">{[place.person, project?.name ?? group?.name ?? 'All projects', tabs[place.tab]].filter(Boolean).join(' · ')}</h1>}
-        {lost ? <LostProject/> : <View aside={docked}/>}</div></div></>}
+        {lost ? <LostProject/> : !opened && loadingMap ? unreachable ? <div className="o-calm"><h2>Could not load the map</h2><button type="button" className="o-chip" onClick={() => void wake()}>Retry</button></div> : <Skeleton/> : <View aside={docked}/>}</div></div></>}
       {!noted && shown && <Notes close={() => setNotes(false)}/>}
       <RecordPage page={page}>{address && (item ? <OnPage item={item}/> :
         waiting ? <Skeleton/> : <MissingRecord at={address}/>)}</RecordPage>
-      <Dock toast={!drawer && !carded && !chatting}/>
+      {(opened || place.tab !== 'product' || project && writable.includes(project)) && <Dock toast={!drawer && !carded && !chatting}/>}
       {chatting && !drawer && !carded && <Toast/>}</div>
     {!nothing && <Beside/>}{!opened && !chatting && <BesideList/>}
     {carded && !drawer && createPortal(<div className="o-heard" style={{'--side': size.width + 'px'} as CSSProperties}><Toast/></div>, document.body)}

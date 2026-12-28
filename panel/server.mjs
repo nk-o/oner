@@ -120,15 +120,16 @@ async function joinAccount(account) {
 // Personal data from this computer and team data from Oner Cloud, in one snapshot for the page.
 async function snapshot(params) {
   const shared = params.get('scope') === cloudScope() ? params.get('item') : undefined;
-  let cloud = await cloudProjects({ item: shared });
+  const query = { item: shared, map: params.get('map') };
+  let cloud = await cloudProjects(query);
   const account = Object.values(cloud.workspaces ?? {}).find(workspace => workspace.writer);
-  if (account && await joinAccount(account)) cloud = await cloudProjects({ item: shared });
+  if (account && await joinAccount(account)) cloud = await cloudProjects(query);
   const personal = projects();
   const { aliases, ...rest } = personal;
   const items = [...personal.items, ...(cloud.items ?? [])];
   return {
     ...rest, agents: installedAgents(), next: [...(cloud.next ?? []), ...personal.next], notes: [...(cloud.notes ?? []), ...personal.notes],
-    imageRevision: privateImageRevision(), projects: [...personal.projects, ...(cloud.projects ?? [])],
+    imageRevision: privateImageRevision(), projects: [...personal.projects, ...(cloud.projects ?? [])], proposals: cloud.proposals,
     groups: [...personal.groups, ...(cloud.groups ?? [])], order: { ...cloud.order, ...personal.order }, teamOrder: cloud.teamOrder, items, projectAliases: aliases,
     workspaces: cloud.workspaces ?? {}, cloud: cloud.status, cloudUrl: cloudUrl(), cloudUnavailable: cloud.unavailable, warning: [personal.warning, cloud.warning].filter(Boolean).join(' ') || undefined,
   };

@@ -124,6 +124,11 @@ A team record opens with its title and fields while its text is read.
   or status, or stands in columns by type. A row ends with a priority only when it is High or Urgent
   and with a status only when it is unusual. New records to sort wait behind one line and are dealt
   one at a time.
+- Changes an agent proposes wait beside the new records, and in Today for the person asked to
+  decide. They open together, grouped by what would change. Each row gives the reason and what
+  is new since the last refusal. Accept or reject one or a whole group. Undo puts back the old values, or
+  brings back a rejected proposal. A task that changed meanwhile is left as it is, and says so
+  until dismissed or the review closes.
 - Picking the artwork selects a row, and the input turns into actions for the picked ones. They wait
   while a record is open. Picking a type filter makes the input add that type.
 - A right click on a record opens the same short menu as its button: what to do next, status,
@@ -150,6 +155,18 @@ A team record opens with its title and fields while its text is read.
 Lists show main tasks. A subtask folds into a main task listed with it and stays a row of its own
 only when it waits on a person or someone else owns it. The main task shows a small ring with
 done/total that opens its subtasks, and stays in reach while the row's actions show.
+
+## Product
+
+Product belongs to one team project. Map answers what a task touches. Enter one part at a time,
+with what uses it on the left and what it uses on the right. A few lines show at rest, more on
+pointing or focus. Picking a task leaves only its own in purple. On a phone the neighbours follow
+the part, without lines. Features answers what people can do now, with what limits, and what is
+only planned. The sidebar keeps the course and what must stay true, not instructions for agents.
+
+Where there is a map, the backlog starts grouped by part. A task stands once, under what it is
+about, and so does a subtask about something else than its main task. Its other parts show as small signs, the first thing to go when room runs out. Narrowing
+to one part brings the tasks that only touch it back under a heading of their own.
 
 ## Task discussion and chats
 
@@ -190,10 +207,10 @@ the words and offers Try again and Add as is.
 
 ## Phone sheets
 
-At 760px and below, open menus, field choices, sidebar cards, notes, sorting and dialogs from the
-bottom. Keep the project list on the left for navigation. Use one description of each list in
-`choose.tsx`. A sheet (`sheet.tsx`) fills the width and takes only the height it needs. One line at
-the top names the record, field or project and has the cross, so what the sheet holds repeats
+At 760px and below, open menus, field choices, sidebar cards, notes, sorting, changes to confirm and
+dialogs from the bottom. Keep the project list on the left for navigation. Use one description of each
+list in `choose.tsx`. A sheet (`sheet.tsx`) fills the width and takes only the height it needs. One line
+at the top names the record, field or project and has the cross, so what the sheet holds repeats
 neither. Leave a grip above the scrolling part and room at the bottom for the home indicator. Buttons
 are at least 40px tall, and a small sign takes touches on 44px.
 
@@ -201,7 +218,8 @@ A sheet stands on its lower edge, and what it holds stays under the finger. A me
 edge, over the grip, and moves nothing as it comes and goes. It grows up to the edge of the window and
 only then down over the heading, where it leaves the cross free. A longer reason scrolls and fades where
 it goes on, so what is being typed stays in sight. In sorting the answers stay at the foot, and the task
-scrolls behind them.
+scrolls behind them. Changes to confirm take the whole height from the start, and their heading counts
+what is left.
 
 Open another sheet over the first for a submenu. A choice closes every sheet of the menu at once. A swipe
 down, a tap outside or Escape closes one layer, also when Escape is held, and returns focus to its opener;

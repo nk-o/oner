@@ -3,30 +3,39 @@ import { useContext, useEffect, useLayoutEffect, useRef, useState, type ReactNod
 import { Dialog } from '@base-ui/react/dialog';
 import { ArrowDown, ArrowLeft, ArrowRight, ChevronDown, X } from 'lucide-react';
 import { priorityLevel, priorityRank } from '../project-model.mjs';
-import { overlaid } from './controls';
+import { overlaid, Tip } from './controls';
+import { Sign } from './glyphs';
+import { ProductView } from './product';
 import { age, byPriority, day, idle, lastVisit, open, time, useDesk, waiting, working } from './desk';
 import { Documents } from './documents';
 import { Asked, Calm, Fold, Live, Place, Row, Section, typeNames, typeOf, useBelow, type Type } from './list';
-import { clean, place, placePath, recordKey, recordPath, tabs, useProjects, type RecordItem, type Tab } from './model';
+import { clean, opened, place, placePath, recordKey, recordPath, tabs, useProjects, type Pending, type RecordItem, type Tab } from './model';
+import { pathName } from './parts';
+import { confirmText, Review } from './review';
 import { Art, Agent, Initial, Kind, Mark } from './rows';
 import { Status } from './status';
 import { Phone, Sheet, useSheet, useSheetButton } from './sheet';
 import { Toast } from './dock';
-import { Above, sorts, types, useEvents, useView } from './view';
+import { Above, sorts, types, useApart, useEvents, useView } from './view';
 
 const since = Date.now() - lastVisit < 7 * day ? new Date(lastVisit).toLocaleDateString('en', {weekday: 'long'}) : new Date(lastVisit).toLocaleDateString('en', {month: 'long', day: 'numeric'});
 
-function Waiting({list, home}: {list: RecordItem[]; home: boolean}) {
+type Proposals = {changes: Pending[]; review: (project: string) => void};
+
+function Waiting({list, home, changes, review}: {list: RecordItem[]; home: boolean} & Proposals) {
   // Undefined means nobody has chosen yet, so the first question lies open; an answer opens the next one.
   const [chosen, choose] = useState<string | null>();
   const asked = list.filter(i => i.question), id = (i?: RecordItem) => i && recordKey(i);
   const at = chosen === null || asked.some(i => id(i) === chosen) ? chosen : id(asked[0]);
-  return <Section title="Waiting on you" count={list.length}><Fold items={list} shown={5}>{i => i.question ?
+  const {projectFor, projectLabel} = useProjects(), groups = Map.groupBy(changes, p => p.project), button = useSheetButton();
+  return <Section title="Waiting on you" count={list.length + groups.size}><Fold items={list} shown={5}>{i => i.question ?
     <Asked key={id(i)} item={i} home={home} shown={id(i) === at} show={on => choose(on ? id(i)! : null)}/> :
-    <Row key={id(i)} item={i} home={home} end={<small>{i.status}</small>}/>}</Fold></Section>;
+    <Row key={id(i)} item={i} home={home} end={<small>{i.status}</small>}/>}</Fold>
+    {[...groups].map(([id,group]) => <button key={id} type="button" className="o-row o-confirm" {...button} onClick={() => review(id)}>
+      <Agent name={group[0].executor} size={20}/><span>{confirmText(group.length)} in {projectLabel(projectFor(id)!)}</span><ArrowRight size={16}/></button>)}</Section>;
 }
 
-function Today() {
+function Today({changes, review}: Proposals) {
   const {items, project} = useProjects();
   const {here, theirs, next, pile, backlog, isMe} = useDesk();
   const home = !project, mine = !!place.person && isMe(place.person);
@@ -37,10 +46,10 @@ function Today() {
   const live = shown.filter(i => working(i) && theirs(i)).sort((a, b) => Number(!!b.working) - Number(!!a.working) || time(b.updatedAt) - time(a.updatedAt));
   const queue = next.filter(i => here(i) && theirs(i));
   const done = shown.filter(i => i.status === 'Done' && theirs(i) && time(i.updatedAt) > lastVisit);
-  const quiet = !asks.length && !live.length && !queue.length;
+  const quiet = !asks.length && !changes.length && !live.length && !queue.length;
   const ideas = quiet ? pile(backlog).sort(byPriority).slice(0, 4) : [];
   return <>
-    {!!asks.length && <Waiting list={asks} home={home}/>}
+    {(!!asks.length || !!changes.length) && <Waiting list={asks} home={home} changes={changes} review={review}/>}
     {!!live.length && <Section title="In progress" count={live.length}><Fold items={live} shown={4}>{i => <Row key={recordKey(i)} item={i} home={home} end={<Live item={i}/>}/>}</Fold></Section>}
     {!!queue.length && <Section title="Next" count={queue.length}>{queue.map(i => <Row key={recordKey(i)} item={i} home={home} order/>)}</Section>}
     {quiet && <Calm title={place.person && !mine ? place.person + ' has nothing on the list' : 'Nothing is waiting on you'}
@@ -51,44 +60,55 @@ function Today() {
 }
 
 /** `aside`: the switches stand in the sidebar, so the list goes without its own. */
-export function Backlog({aside}: {aside: boolean}) {
-  const {project, projectFor, projectLabel} = useProjects();
-  const {pile, backlog, unsorted, sort, chosen, choose} = useDesk();
+function Backlog({aside, changes, review}: {aside: boolean} & Proposals) {
+  const {project, projectFor, projectLabel, product, part} = useProjects(), apart = useApart();
+  const {matching, pile, backlog, unsorted, sort, chosen, choose} = useDesk();
   const {only: type, by, grouping, pick} = useView();
   const [limit, setLimit] = useState(60);
   const columns = grouping === 'columns', below = useBelow();
-  const all = pile(backlog), fresh = pile(unsorted);
-  const items = all.filter(i => !type || typeOf(i) === type).sort(sorts[by]);
+  const parts = product?.parts, all = apart(matching(backlog)), fresh = pile(unsorted);
+  const shown = all.filter(i => !type || typeOf(i) === type).sort(sorts[by]);
+  const items = part ? shown.filter(i => part.own.includes(i)) : shown, touched = part && shown.filter(i => part.touched.includes(i));
   // The menu, the keyboard and the actions for picked rows must all leave out what the filter hides.
   useLayoutEffect(() => {
-    if (!type || !chosen.size) return;
-    const left = new Set(items.map(recordKey)), hidden = [...chosen].filter(id => !left.has(id));
+    if (!type && !place.part || !chosen.size) return;
+    const left = new Set(shown.map(recordKey)), hidden = [...chosen].filter(id => !left.has(id));
     if (hidden.length) choose(hidden, false);
   });
-  const key = (i: RecordItem) => grouping === 'project' ? i.project : grouping === 'plan' ? i.plan || i.groupTitle || '' : grouping === 'assignee' ? i.assignee ?? '' :
+  const order = new Map(product?.all.map((p,n) => [p.id,n]));
+  const key = (i: RecordItem) => grouping === 'part' ? (part ?? parts?.(i)[0]?.path[0])?.id ?? '' : grouping === 'project' ? i.project : grouping === 'plan' ? i.plan || i.groupTitle || '' : grouping === 'assignee' ? i.assignee ?? '' :
     grouping === 'status' ? i.status : grouping === 'none' ? '' : typeOf(i);
   const groups = [...Map.groupBy(items, key)].sort(([a, first], [b, second]) => grouping === 'project' ? second.length - first.length :
+    grouping === 'part' ? (order.get(a) ?? Infinity) - (order.get(b) ?? Infinity) :
     grouping === 'type' || columns ? types.indexOf(a as Type) - types.indexOf(b as Type) : Number(!a) - Number(!b));
   // The end of a row says what the order rests on, and a status that is not simply waiting its turn; a column has room for one.
-  const end = (i: RecordItem) => <small>{[!idle(i) && grouping !== 'status' && i.status,
-    by === 'priority' ? priorityRank(i) <= 2 && priorityLevel(i.priority) : age(i.createdAt)].filter(Boolean).slice(columns ? -1 : 0).join(' · ')}</small>;
+  const end = (i: RecordItem) => <small>{[!idle(i) && grouping !== 'status' && i.status, by === 'priority' ? priorityRank(i) <= 2 && priorityLevel(i.priority) : age(i.createdAt)].filter(Boolean).slice(columns ? -1 : 0).join(' · ')}</small>;
+  const row = (i: RecordItem, home?: boolean) => {
+    const other = columns ? [] : parts?.(i).slice(1) ?? [];
+    return <Row key={recordKey(i)} item={i} home={home} end={end(i)} signs={!!other.length && <span className="o-touches">{other.slice(0,4).map(p => <Tip key={p.id} label={pathName(p)!}><span role="img" aria-label={p.name}><Sign part={p} size={15}/></span></Tip>)}{other.length > 4 && '+' + (other.length - 4)}</span>}/>;
+  };
   const home = !project && grouping !== 'project';
   const title = (name: string) => grouping === 'project' ? <a href={placePath({...place, project: name})}><Mark id={name}/>{projectFor(name) ? projectLabel(projectFor(name)!) : 'Unavailable project'}</a> :
+    grouping === 'part' ? <a href={placePath({...place, part: name || 'none'})}><Sign part={product?.byId.get(name)}/>{product?.byId.get(name)?.name ?? 'No part'}</a> :
     grouping === 'type' || columns ? typeNames[name as Type] : name || {plan: 'No plan', assignee: 'Nobody', status: 'No status'}[grouping as string];
   const button = useSheetButton();
-  const pileUp = !type && !!fresh.length && <button type="button" className="o-fresh" {...button} onClick={() => sort(true)}>
+  const toSort = !type && !!fresh.length && <button type="button" className="o-fresh" {...button} onClick={() => sort(true)}>
     <span className="o-pile">{fresh.slice(0, 4).map(i => <Kind key={recordKey(i)} kind={i.kind} size={22}/>)}</span>
     <span><b>{fresh.length} new to sort</b></span><ArrowRight size={17}/></button>;
+  const pileUp = changes.length ? <div className="o-piles">{toSort}<button type="button" className="o-fresh o-confirm" {...button} onClick={() => review('*')}>
+    <Agent name={changes[0].executor} size={20}/><span><b>{confirmText(changes.length)}</b></span><ArrowRight size={17}/></button></div> : toSort;
   return <>
     <Aside on={aside}><Above start={columns ? pileUp || <span/> : undefined}/></Aside>
+    {product && place.part && !aside && <a className="o-chip o-unpart" href={placePath({...place, part: undefined})}><Sign part={part}/>{part?.name ?? 'No part'}<X size={14}/></a>}
     {(!columns || aside) && pileUp}
-    {grouping === 'none' ? <section className="o-section">{items.slice(0, limit).map(i => <Row key={recordKey(i)} item={i} home={home} end={end(i)}/>)}
+    {grouping === 'none' ? <section className="o-section">{items.slice(0, limit).map(i => row(i, home))}
       {items.length > limit && <button type="button" className="o-more" onClick={() => setLimit(limit + 100)}>{items.length - limit} more<ChevronDown size={14}/></button>}</section> :
       <div className="o-groups">{(columns || below ? groups : groups.slice(0, 8)).map(([name, list]) => <Section key={name} count={list.length} title={title(name)}>
-        <Fold items={list} shown={grouping === 'project' ? 5 : columns ? 12 : 8}>{i => <Row key={recordKey(i)} item={i} home={home} end={end(i)}/>}</Fold></Section>)}</div>}
-    {!!all.length && !items.length && <div className="o-calm"><h2>No {typeNames[type as Type].toLowerCase()} in the backlog{place.person && ' for ' + place.person}</h2>
+        <Fold items={list} shown={grouping === 'project' ? 5 : columns ? 12 : 8}>{i => row(i, home)}</Fold></Section>)}</div>}
+    {!!touched?.length && <Section title={<span>Also touches {part!.name}</span>} count={touched.length}><Fold items={touched} shown={8}>{i => row(i)}</Fold></Section>}
+    {!!all.length && !shown.length && <div className="o-calm"><h2>No {typeNames[type as Type].toLowerCase()} in the backlog{place.person && ' for ' + place.person}</h2>
       <button type="button" className="o-chip" onClick={() => pick(type)}>Show all types</button></div>}
-    {!all.length && <Calm title={place.person ? 'Nothing in the backlog for ' + place.person : 'The backlog is empty'} text={place.person ? undefined : 'Add a task below.'}/>}
+    {!all.length && <Calm title={place.person ? 'Nothing in the backlog for ' + place.person : part ? 'No tasks in ' + part.name : place.part ? 'Every task is on the map' : 'The backlog is empty'} text={place.person || place.part && !part ? undefined : 'Add a task below.'}/>}
   </>;
 }
 
@@ -120,14 +140,22 @@ function History({aside}: {aside: boolean}) {
 const Aside = ({on, children}: {on: boolean; children: ReactNode}) => <div className="o-aside" data-away={on || undefined} inert={on}><div>{children}</div></div>;
 
 export function View({aside}: {aside: boolean}) {
-  const {group, projects} = useProjects();
+  const {group, projects, pending} = useProjects();
+  const {here, decides, isMe, canEdit, writable} = useDesk(), [review, setReview] = useState<string>();
+  if (place.tab === 'product') return <ProductView/>;
   if (group && !projects.some(p => p.group === group.id)) return <Calm title="No projects in this group yet" text="Drag one to it in the list, or move one from its menu."/>;
-  return place.tab === 'today' ? <Today/> : place.tab === 'backlog' ? <Backlog aside={aside}/> : place.tab === 'documents' ? <Documents/> : <History aside={aside}/>;
+  if (place.tab === 'documents') return <Documents/>;
+  if (place.tab === 'history') return <History aside={aside}/>;
+  const today = place.tab === 'today';
+  const changes = pending.filter(p => here(p.item) && (today ? decides(p) && (!place.person || isMe(place.person)) : canEdit(p.item) && writable.some(project => project.id === p.project)));
+  return <>{today ? <Today changes={changes} review={setReview}/> : <Backlog aside={aside} changes={changes} review={setReview}/>}
+    <Review open={!!review && !opened} changes={review === '*' ? changes : changes.filter(p => p.project === review)} close={() => setReview(undefined)}/></>;
 }
 
 export function Tabs() {
-  return <nav className="o-tabs" aria-label="Views">{(Object.keys(tabs) as Tab[]).map(tab =>
-    <a key={tab} href={placePath({...place, tab, archive: false})} aria-current={place.tab === tab ? 'page' : undefined}>{tabs[tab]}</a>)}</nav>;
+  const {project} = useProjects();
+  return <nav className="o-tabs" aria-label="Views">{(Object.keys(tabs) as Tab[]).filter(tab => tab !== 'product' || project?.mapped !== undefined).map(tab =>
+    <a key={tab} href={placePath({...place, tab, part: tab === place.tab ? place.part : undefined, archive: false})} aria-current={place.tab === tab ? 'page' : undefined}>{tabs[tab]}</a>)}</nav>;
 }
 
 function Deal() {

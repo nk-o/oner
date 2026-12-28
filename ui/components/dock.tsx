@@ -37,6 +37,7 @@ function Bulk({list}: {list: RecordItem[]}) {
       {!!ready.length && <button type="button" className="o-chip" onClick={() => { void toNext(ready); clear(); }}><Glyph name="up" size={17}/>Do next</button>}</>}
     {[fields.status, fields.priority, fields.assignee].map(field => <Chip key={field.key} field={{...field, text: field.label}} name={field.label + ' of the picked'}/>)}
     {one && <Chip field={{...fields.project, text: 'Project'}} name="Project of the picked"/>}
+    {fields.about && <Chip field={{...fields.about, text: 'Part'}} name="Part of the picked"/>}
     {!papers && <Tip label="Drop"><button type="button" className="o-act" data-danger aria-label="Drop" onClick={() => { void patch(family(list), {status: 'Canceled'}, list.length + ' dropped'); clear(); }}><Glyph name="drop"/></button></Tip>}
     <button type="button" className="o-act" aria-label="Clear selection" onClick={clear}><X size={17}/></button></div>;
 }
@@ -44,7 +45,7 @@ function Bulk({list}: {list: RecordItem[]}) {
 type Kept = [string, (next: string) => void];
 // One input for both ways to add: the person's agent files what they type, or they pick the kind and the project here.
 function Composer({agency, written, start, to: [to, setTo], mode: [mode, setMode]}: {agency: ReturnType<typeof useAgent>; written: RefObject<ReturnType<typeof useDraft>>; start: ReactNode; to: Kept; mode: Kept}) {
-  const {projectFor, workspace, address, drafts} = useProjects();
+  const {projectFor, workspace, address, drafts, part} = useProjects();
   const {create, hold, addNotes, named, unprefixed, home, writable} = useDesk();
   const {draft, store, recovery} = written.current;
   const input = useRef<HTMLTextAreaElement>(null);
@@ -56,6 +57,7 @@ function Composer({agency, written, start, to: [to, setTo], mode: [mode, setMode
   const [title, ...lines] = unprefixed(text).trim().split('\n');
   const target = writable.find(p => p.id === values.projectId) ?? (projectFor(place.project ?? '') ? home : named(text) ?? home);
   const team = workspace(target?.scope);
+  const on = !opened && target?.id === place.project && !isDocument(kind) ? part : undefined;
   // Text begun under one account is not sent as another.
   const stale = !!target?.scope && !!values.version && values.version !== team?.version;
   const destination = values.destination ?? to;
@@ -102,7 +104,7 @@ function Composer({agency, written, start, to: [to, setTo], mode: [mode, setMode
     store(null);
     setMode('');
     if (!await hold(address(undefined, 'composer'), kept, () =>
-      create({uuid: values.uuid, title, description: lines.join('\n').trim(), project: target.id, kind, next: destination === 'next'}, undone))) giveBack(kept);
+      create({uuid: values.uuid, title, description: lines.join('\n').trim(), project: target.id, kind, parts: on && [on.id], next: destination === 'next'}, undone))) giveBack(kept);
   }
   return <>{recovery}
     {text && unplaced && <small className="o-ask" id="choose-project">Choose a project for this {kind}</small>}
@@ -121,7 +123,8 @@ function Composer({agency, written, start, to: [to, setTo], mode: [mode, setMode
           if (event.key === 'Escape') event.currentTarget.blur();
         }}/>
       {!agent && !note && <ProjectPicker value={target?.id ?? ''} onChange={projectId => edit({projectId, version: workspace(projectFor(projectId)?.scope)?.version ?? ''})}/>}
-      {!agent && <Destination creating={isDocument(kind) ? 'Documents' : 'Backlog'} value={destination} onChange={destination => { setTo(destination); edit({destination}); }}/>}
+      {agent && on && <span className="s-destination">{on.name}</span>}
+      {!agent && <Destination creating={isDocument(kind) ? 'Documents' : 'Backlog'} part={on?.name} value={destination} onChange={destination => { setTo(destination); edit({destination}); }}/>}
       <button type="submit" className="o-send" aria-label={agent ? 'Send' : 'Add'} disabled={!text.trim() || unplaced || stale && !agent && !note}><ArrowUp size={19}/></button>
     </form></>;
 }

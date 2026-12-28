@@ -220,8 +220,8 @@ function fieldReplay(action: 'project' | 'group', id: string, expected: Said, ne
 const unsaved = (but?: Element) => [...document.querySelectorAll(':is(.o-setup,.o-beside,.o-flyout) [data-dirty]')].find(form => form !== but);
 
 function useShelfState() {
-  const data = useProjects(), {items, projects, project, group: page, projectFor, workspace, workspaces, next = [], groups = [], order = {}, teamOrder = {}} = data;
-  const {show, toast, track} = useDesk();
+  const data = useProjects(), {items, projects, project, group: page, projectFor, workspace, workspaces, next = [], groups = [], order = {}, teamOrder = {}, pending} = data;
+  const {show, toast, track, decides} = useDesk();
   // `leaving` holds the groups whose deletion is on its way.
   const held = useRef<string[]>([]), leaving = useRef(new Set<string>());
   const naming = useRef<Move>(undefined), moving = useRef<ReturnType<typeof track>>(undefined);
@@ -230,7 +230,7 @@ function useShelfState() {
   const byProject = Map.groupBy(items, i => i.project);
   const entries = projects.map(p => {
     const list = byProject.get(p.id) ?? [], current = list.filter(open);
-    const asks = current.filter(waiting).length;
+    const asks = current.filter(waiting).length + Number(pending.some(change => change.project === p.id && decides(change)));
     const weight = (asks ? 4 : 0) + (current.some(working) ? 2 : 0) + (current.some(i => queued.has((i.scope ?? '') + i.uuid)) ? 1 : 0);
     return {...p, group: groups.find(g => g.id === p.group)?.id, asks, live: current.some(isLive), weight, at: Math.max(0, ...list.map(i => time(i.updatedAt)))};
   });
