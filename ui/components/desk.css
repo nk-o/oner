@@ -876,17 +876,17 @@ a.o-chip { display: inline-flex; align-items: center; }
 @container main (max-width: 360px) { .o-row > :is(a,.o-name) > span { -webkit-line-clamp: 6; } }
 /* With the sidebar away the line of a record says more. As the page narrows it leaves to its menu what that holds too, and then says by signs alone what they are enough for. */
 @container main (max-width: 840px) { .o-lead[data-alone] .o-does > [data-do=up] { display: none; } }
-@container main (max-width: 740px) { .o-lead[data-alone] .o-does > .o-round { display: none; } }
+@container main (max-width: 800px) {
+  .o-does > .o-start > .o-chip, .o-does > .o-start > .o-act > :not(svg:first-child) { display: none; }
+  .o-does > .o-start > .o-act { justify-content: center; width: var(--key,36px); height: var(--key,36px); padding: 0; border-radius: 50%; }
+  .o-does > .o-start > .o-act > svg:first-child { display: block; }
+}
+@container main (max-width: 740px) { .o-lead[data-alone] .o-does > .o-round, .o-does:has(.unsaved) > .o-start { display: none; } }
 @container main (max-width: 680px) {
   .o-lead .o-again, .o-lead :is(.o-return,.o-stand,.o-does > .o-chip) > span, .o-lead .o-stand > .lucide { display: none; }
   .o-lead :is(.o-return,.o-does > .o-chip,.o-stand.trigger,.o-does > .o-act) { width: var(--key,36px); height: var(--key,36px); min-height: 0; padding: 0; justify-content: center; }
   .o-lead > .o-id { flex: 0 1 auto; }
   .o-lead > .o-does { flex: none; }
-}
-@container main (max-width: 500px) {
-  .o-does > .o-start > .o-chip, .o-does > .o-start > .o-act > :not(svg:first-child) { display: none; }
-  .o-does > .o-start > .o-act { justify-content: center; width: var(--key,36px); height: var(--key,36px); padding: 0; border-radius: 50%; }
-  .o-does > .o-start > .o-act > svg:first-child { display: block; }
 }
 @container main (max-width: 440px) { .o-lead:has(.unsaved) .o-id > small { display: none; } }
 /* What is being written, the actions for picked rows and why a text was not saved stay above the notes, and their list ends where the words begin. */
