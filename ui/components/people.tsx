@@ -33,7 +33,8 @@ export function People({bar}: {bar?: boolean}) {
     const href = placePath({...place, person: selected ? undefined : name, team: selected ? undefined : team});
     return [{name, scope, href, selected, label: suffix ? name + ' · ' + suffix : name}];
   })).sort((a, b) => Number(isMe(b.name)) - Number(isMe(a.name)));
-  if (list.length < 2 && !place.person) return null;
+  // The map is the same for everyone.
+  if (place.tab === 'product' || list.length < 2 && !place.person) return null;
   if (place.person && !list.some(p => p.selected)) list.unshift({name: place.person, label: place.person, scope: undefined, selected: true, href: placePath({...place, person: undefined, team: undefined})});
   const face = ({name, scope, label, selected, href}: typeof list[number]) => <Tip key={label} label={selected ? 'Show everyone' : 'Only ' + label}>
     <a href={href} aria-label={'Only ' + label} aria-current={selected || undefined}><Initial name={name} scope={scope}/></a></Tip>;

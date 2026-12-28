@@ -163,7 +163,8 @@ function useDeskState() {
   const here = (i: RecordItem) => place.project ? i.project === ctx.project?.id : !place.group || projectFor(i.project)?.group === place.group;
   const theirs = (i: RecordItem, name: string | undefined = i.assignee) => !place.person || name === place.person && (!place.team || (i.scope ?? 'local').startsWith(place.team));
   const on = place.tab === 'backlog' && place.part && ctx.product ? new Set(ctx.part ? [...ctx.part.own, ...ctx.part.touched] : ctx.product.loose) : undefined;
-  const pile = (test: (i: RecordItem) => boolean, anyPart = false) => fold(items.filter(i => test(i) && here(i) && theirs(i) && (anyPart || !on || on.has(i))));
+  const matching = (test: (i: RecordItem) => boolean, anyPart = false) => items.filter(i => test(i) && here(i) && theirs(i) && (anyPart || !on || on.has(i)));
+  const pile = (test: (i: RecordItem) => boolean) => fold(matching(test));
   const writable = projects.filter(p => !p.readOnly && (!p.scope || p.shared && !!workspace(p.scope)?.version && !workspace(p.scope)?.readOnly));
   const canEdit = (i: RecordItem) => !i.readOnly && (!i.scope || !!i.shared);
   // Oner Cloud says who may: who added the record, and the workspace's owner.
@@ -858,7 +859,7 @@ function useDeskState() {
 
   return {writer, isMe, toast, show, pause, resume, commands, failed, track, outdate, copy, manual, setManual, sorting, sort, naming, setNaming, chosen, clear: () => setChosen(new Set()),
     choose: (ids: string[], on: boolean) => setChosen(set => { const next = new Set(set); for (const id of ids) on ? next.add(id) : next.delete(id); return next; }),
-    next, isNext, canQueue, backlog, unsorted, here, theirs, pile, writable, home, canEdit, canHide, family, patch, set, restore, arrange, landed, writes, toNext, fromNext, reorder, answer, create, put, say, hold, write, file, addTo,
+    next, isNext, canQueue, backlog, unsorted, here, theirs, matching, pile, writable, home, canEdit, canHide, family, patch, set, restore, arrange, landed, writes, toNext, fromNext, reorder, answer, create, put, say, hold, write, file, addTo,
     lit, light, pickedTask, notes, noteField, offer, addNotes, editNote, removeNote, noteProject, noteToTask, named, unprefixed};
 }
 

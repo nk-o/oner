@@ -3,7 +3,7 @@ import { useLayoutEffect, useRef, useState, type ComponentProps, type ReactEleme
 import { Check, ChevronDown, ChevronRight, Compass, Ellipsis, Layers, Pencil, Plus } from 'lucide-react';
 import { closed, isDocument, ruling } from '../project-model.mjs';
 import { EditRepository, LinkedProject, Note, useGroupWritable, useGuidance, useWritable, type Repository, type SaveRepository } from './about';
-import { InBeside } from './beside';
+import { InBeside, useBeside } from './beside';
 import { Chip } from './choose';
 import { Refused, Tip, useOneForm, useSend } from './controls';
 import { age, day, isLive, paper, time, useDesk, waiting, working } from './desk';
@@ -65,10 +65,9 @@ function Plans({project}: {project: Project}) {
 }
 
 function Parts({product}: {product: Product}) {
-  const {part} = useProjects(), {pile, backlog} = useDesk(), {only} = useView();
-  const list = new Set(pile(backlog,true).filter(i => !only || typeOf(i) === only));
+  const {part, fold} = useProjects(), {matching, backlog} = useDesk(), {only} = useView(), list = new Set(matching(backlog,true));
   function line(p?: Branch) {
-    const id = p?.id ?? 'none', selected = id === place.part, count = (p?.own ?? product.loose).filter(i => list.has(i)).length;
+    const id = p?.id ?? 'none', selected = id === place.part, count = fold((p?.own ?? product.loose).filter(i => list.has(i))).filter(i => !only || typeOf(i) === only).length;
     return <button key={id} className="o-line-fact" aria-pressed={selected} title={p?.name} style={{paddingLeft: 10 + ((p?.path.length ?? 1) - 1) * 14}}
       onClick={() => navigate(placePath({...place, part: selected ? undefined : id}))}><Sign part={p}/><span>{p?.name ?? 'No part'}</span><small>{count}</small></button>;
   }
@@ -122,10 +121,10 @@ function AboutPart({part, project}: {part: Branch; project: Project}) {
     <Part>{writable ? <Chip named field={{key:'course', label:'Course', icon, value, text, empty:'Course', groups:[Object.entries(courses).map(([value,label]) => ({value,label}))],
       set: next => { if (next !== value) correct(part,project,workspace(project.scope)!.version,track,{course: next || null}).catch(failed); }}}/> :
       <span className="o-line-fact">{icon}<span>Course</span><small>{text}</small></span>}</Part>
-    {(writable || !!part.keep.length) && <Part title="Must stay true">{part.keep.map(({text,why},index) => {
+    {(writable || !!part.keep.length) && <Part title="Must stay true"><Few list={part.keep.map((rule,index) => ({...rule,index}))} most={6}>{({text,why,index}) => {
       const rule = <><Check size={16}/><span>{text}{why && <small>{why}</small>}</span></>;
       return writable ? <Flyout key={index} label="Edit rule" title="Must stay true" trigger={<button className="s-rule">{rule}</button>}>{close => <Correct part={part} index={index} close={close}/>}</Flyout> : <div key={index} className="s-rule">{rule}</div>;
-    })}{writable && part.keep.length < 20 && <Flyout label="Add a rule" title="Must stay true" trigger={<Missing label="Add a rule"/>}>{close => <Correct part={part} index={part.keep.length} close={close}/>}</Flyout>}</Part>}
+    }}</Few>{writable && part.keep.length < 20 && <Flyout label="Add a rule" title="Must stay true" trigger={<Missing label="Add a rule"/>}>{close => <Correct part={part} index={part.keep.length} close={close}/>}</Flyout>}</Part>}
     {!!(part.own.length || part.touched.length) && <Part title="Tasks"><Few list={[...fold(part.own),...fold(part.touched)]} most={4}>{i => <Tie key={i.uuid} href={recordPath(i)} icon={<Status value={i.status} standalone/>}>{i.title}</Tie>}</Few></Part>}
     {part.checkedAt && <p className="s-checked">Compared with the code {days < 1 ? 'today' : days === 1 ? 'yesterday' : days + ' days ago'}</p>}</>;
 }
@@ -133,8 +132,15 @@ function AboutPart({part, project}: {part: Branch; project: Project}) {
 function OfProduct({project}: {project: Project}) {
   const {part, product, items} = useProjects(), {pickedTask, lit, light} = useDesk(), [asked, ask] = useState('');
   const questions = (part ? [...part.own,...part.touched] : product?.tasks ?? []).filter(i => i.question);
-  const latest = product?.all.filter(p => p.parent && !p.features && recentFeature(p,7) && (!part || p.path.includes(part))).sort((a,b) => time(b.since) - time(a.since)) ?? [];
-  const back = <><header/><button className="s-back" onClick={() => light({})}>Back to the map</button></>;
+  const latest = product?.all.filter(p => p.parent && !p.features && recentFeature(p,7) && (!part || p !== part && p.path.includes(part))).sort((a,b) => time(b.since) - time(a.since)) ?? [];
+  const {lower} = useBeside(), was = useRef(lit);
+  // What was pressed gives way to what it leads to and back, and the keyboard follows.
+  useLayoutEffect(() => {
+    const {task, plan} = was.current, key = lit.plan || !task && !plan ? '.o-beside .s-back' : plan ? `.o-beside [title="${CSS.escape(plan)}"]` : `[data-task="${CSS.escape(task!)}"]`;
+    was.current = lit;
+    if (document.activeElement === document.body) document.querySelector<HTMLElement>(key)?.focus({preventScroll: true});
+  }, [lit]);
+  const back = <><header/><button className="s-back" onClick={() => { light({}); lower(); }}>Back to the map</button></>;
   if (lit.plan) {
     const list = items.filter(i => i.project === project.id && i.plan === lit.plan && !isDocument(i.kind)).sort((a,b) => Number(closed(a)) - Number(closed(b))), done = list.filter(closed).length;
     return <>{back}<Named mark={<Ring done={done / list.length}/>} name={lit.plan}><small>{done} of {list.length} done</small></Named>
@@ -142,7 +148,7 @@ function OfProduct({project}: {project: Project}) {
   }
   if (pickedTask) return <>{back}
     <Named mark={<Status value={pickedTask.status}/>} name={pickedTask.title}><small>{project.name}</small><a className="o-chip o-stand" href={recordPath(pickedTask)}>Open task</a></Named>
-    <Part title="Parts">{product!.parts(pickedTask).map((p,n) => <Tie key={p.id} icon={<Sign part={p}/>} href={placePath({...place,part:p.id})} end={n ? 'Touches' : 'About'}>{p.name}</Tie>)}</Part></>;
+    <Part title="Parts">{product!.parts(pickedTask).map((p,n) => <Tie key={p.id} icon={<Sign part={p}/>} href={placePath({...place,part:p.id})} note={p.path.at(-2)?.name} end={n ? 'Touches' : 'About'}>{p.name}</Tie>)}</Part></>;
   return <>{part ? <AboutPart key={part.id} part={part} project={project}/> : <><header/><Named mark={<Mark id={project.id}/>} name={project.name} link={location.href}>{project.readOnly && <small>Read only</small>}</Named></>}
     {!!questions.length && <Part title="Waiting on you">{questions.map(i => <Asked key={i.uuid} item={i} shown={asked === i.uuid} show={on => ask(on ? i.uuid : '')}/>)}</Part>}
     {!part && <AtWork/>}<Plans project={project}/>
