@@ -1,20 +1,24 @@
 import { useEffect, useLayoutEffect, useRef, useState, type MouseEvent } from 'react';
 import { flushSync } from 'react-dom';
 import { ArrowLeft, ListChecks, Map as MapIcon, Search } from 'lucide-react';
-import { overlaid, single, Tip } from './controls';
+import { freeEscape } from './board';
+import { single, Tip } from './controls';
 import { day, time, useDesk } from './desk';
 import { Sign } from './glyphs';
 import { ProductMap } from './map';
-import { kept, opened, place, placePath, recordPath, useProjects, type RecordItem } from './model';
+import { kept, place, placePath, recordPath, useProjects, type RecordItem } from './model';
 import { pathName, type Branch, type Product } from './parts';
 import { Status } from './status';
 import { navigate } from './store';
 
-/** Every level is a page of its own. The entry left behind keeps its scroll for the way back. */
+/** The entry left behind keeps its scroll for the way back. */
+export const leave = () => history.replaceState({...history.state, top: document.querySelector('.o-page')?.scrollTop}, '');
+
+/** Every level is a page of its own. */
 export function enter(p?: Branch, press?: MouseEvent<HTMLElement>, view = place.view) {
-  const href = placePath({...place, view, part: p?.id}), card = press?.currentTarget.closest<HTMLElement>('.m-part,.l-group,.l-feat');
+  const href = placePath({...place, view, part: p?.id}), card = press?.currentTarget.closest<HTMLElement>('.b-card,.l-group,.l-feat');
   if (press) single(press);
-  history.replaceState({...history.state, top: document.querySelector('.o-page')?.scrollTop}, '');
+  leave();
   if (!card || !document.startViewTransition || matchMedia('(prefers-reduced-motion: reduce)').matches) return navigate(href);
   card.style.viewTransitionName = 'zoom';
   let frame: HTMLElement | null;
@@ -28,15 +32,22 @@ export function enter(p?: Branch, press?: MouseEvent<HTMLElement>, view = place.
 
 // The level shown last. What was pressed there is gone, so the keyboard goes to the title, or on the way up to the part it came from.
 let left: string[] | undefined;
-function useArrival(part?: Branch) {
+/** `path`: ids from the product down, none over all products. */
+export function useArrival(path: string[]) {
   useLayoutEffect(() => {
-    const path = part?.path.map(p => p.id) ?? [], from = left?.[path.length], deepest = left?.at(-1), up = path.every((id,n) => left?.[n] === id);
+    const from = left?.[path.length], deepest = left?.at(-1), up = path.every((id,n) => left?.[n] === id);
     const page = document.querySelector<HTMLElement>('.o-page')!, known = !!left;
     left = path;
-    if (history.state?.top) page.scrollTop = history.state.top;
-    if (!known || document.activeElement !== document.body) return;
-    const back = up && from && page.querySelector<HTMLElement>(`button[data-node="${CSS.escape(deepest!)}"],[data-node="${CSS.escape(from)}"] button`);
-    (back || page.querySelector<HTMLElement>('.l-frame h1,.x-center h1') || page.querySelector<HTMLElement>('.x-map button'))?.focus({preventScroll: true});
+    const {top} = history.state ?? {}, free = known && document.activeElement === document.body;
+    const back = free && up && from && page.querySelector<HTMLElement>(`button[data-node="${CSS.escape(deepest!)}"],[data-node="${CSS.escape(from)}"] button`);
+    // After this the board measures itself and may stand in other columns, and only then the page has its height.
+    queueMicrotask(() => {
+      if (top) page.scrollTop = top;
+      if (!back) return;
+      const card = back.closest('[data-node]')!, box = card.getBoundingClientRect(), view = page.getBoundingClientRect();
+      if (top === undefined || box.bottom < view.top || box.top > view.bottom) card.scrollIntoView({block: 'nearest'});
+    });
+    if (free) (back || page.querySelector<HTMLElement>('.l-frame h1,.x-center h1') || page.querySelector<HTMLElement>('.x-map button'))?.focus({preventScroll: true});
   }, []);
 }
 
@@ -130,12 +141,12 @@ function Features({product, part}: {product: Product; part: Branch}) {
 
 export function ProductView() {
   const {project, product, part} = useProjects(), {lit, light, writable, copy} = useDesk();
-  useArrival(part);
+  useArrival([project!.id, ...part?.path.map(p => p.id) ?? []]);
   useEffect(() => {
     if (place.view) kept('product',place.view);
     function key(e: KeyboardEvent) {
-      if (opened || e.key !== 'Escape' || e.defaultPrevented || e.repeat || e.isComposing || overlaid() || document.querySelector('.o-dim,[data-dirty]') || (e.target as Element).closest?.('input,textarea,[contenteditable]')) return;
-      if (lit.task || lit.plan) light({});
+      if (!freeEscape(e)) return;
+      if (lit.task || lit.plan) light({node: lit.node});
       else if (part) enter(part.path.at(-2));
     }
     addEventListener('keydown',key);
