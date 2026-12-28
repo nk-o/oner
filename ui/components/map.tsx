@@ -94,7 +94,7 @@ export const Sum = ({tasks}: {tasks: RecordItem[]}) => <>{[...Map.groupBy(tasks,
 
 /** The way back, in one place on every level. */
 export function Path({product, part}: {product: Product; part?: Branch}) {
-  const {products} = useProjects(), all = products.length > 1 && ((press: MouseEvent<HTMLElement>) => { single(press); leave(); navigate(placePath({tab: 'product', ...(place.view === 'growth' && {view: 'growth'})})); });
+  const {products} = useProjects(), all = products.length > 1 && ((press: MouseEvent<HTMLElement>) => { single(press); leave(); navigate(placePath({tab: 'product', view: place.view === 'growth' ? 'growth' : 'map'})); });
   const steps: [string, (press: MouseEvent<HTMLElement>) => void][] = [[product.project.name, e => enter(undefined, e)]];
   if (all) steps.unshift(['All products', all]);
   for (const p of part?.path ?? []) steps.push([p.name, e => enter(p, e)]);
