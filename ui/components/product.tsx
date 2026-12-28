@@ -80,6 +80,8 @@ function stem(word: string) {
 }
 const words = (text: string) => (text.normalize().toLowerCase().replaceAll('ё','е').match(/[\p{L}\p{N}\p{M}]+/gu) ?? []).filter(word => !small.has(word));
 
+const alphabets = [/\p{sc=Latin}/gu, /\p{sc=Cyrillic}/gu, /\p{sc=Greek}/gu, /\p{sc=Arabic}/gu, /\p{sc=Hebrew}/gu, /[\p{sc=Han}\p{sc=Hiragana}\p{sc=Katakana}]/gu, /\p{sc=Hangul}/gu];
+
 function Find({product}: {product: Product}) {
   const [query, find] = useState<string>(history.state?.asked ?? ''), wanted = words(query).filter(word => word.length > 1);
   const results: {p?: Branch; i?: RecordItem; found: number; named: number; exact: number; rank: number}[] = [];
@@ -95,8 +97,9 @@ function Find({product}: {product: Product}) {
     // before the exact word, so that a group cannot answer for its feature and hide the limit.
     results.sort((a,b) => b.found - a.found || Number(!!a.i) - Number(!!b.i) || b.named - a.named || b.rank - a.rank || b.exact - a.exact);
   }
-  // A question in letters the map never uses says nothing about the product, so it gets no "No".
-  const letters = wanted.join('').match(/\p{L}/gu), foreign = !!letters && !product.all.some(p => letters.some(l => (p.name + p.what).toLowerCase().includes(l)));
+  // A question mostly in an alphabet the map never uses says nothing about the product, so it gets no "No".
+  const letters = (alphabet: RegExp) => wanted.join('').match(alphabet)?.length ?? 0, asked = [...alphabets].sort((a,b) => letters(b) - letters(a))[0];
+  const foreign = !results.length && !!letters(asked) && !product.all.some(p => [p.name, p.what, p.note].join('').match(asked));
   const first = results[0], answer = !first ? foreign ? 'Nothing found. The map is in another language' : 'No, nothing like this' : first.found < wanted.length ? 'Nothing exactly like this, but close' : first.i ? 'Not yet, but it is planned' : first.p!.note ? 'Yes, with a limit' : 'Yes, it can';
   function ask(text: string) { find(text); history.replaceState({...history.state, asked: text}, ''); }
   return <><div className="c-hero"><h1 tabIndex={-1}>What can {product.project.name} do?</h1><label className="c-find"><Search className="i"/>
