@@ -236,7 +236,7 @@ Changes to `POST /api/projects`:
 | `logo`, `avatar` | `project`, or `group` for a group's logo, `image` (base64 PNG) or `null`, `previous`, `operation` | both; an `avatar` in a team is the member's own and takes only `image` |
 | `project` | `operation`, `name`, `description?` creates one, and with `id` it changes either; `before` guards a local one. With `id` it also takes `uses` (a note, which may be empty, by the id of a project it uses), `rules` and `repos` (`{ role? }` by repository, such as `github.com/owner/name`), in a team apart from `name` and `description`: an entry given is added or replaced, `null` removes it and the others stay. A repository given without a `role` keeps the one it has. With `team` and `members` (ids, or `null` for everyone) it creates a team project and answers its `id` | both |
 | `access` | `team`, `project`, `members`: who may see a team project; the writer always stays | both |
-| `move` | `team`, `project`: copies a personal project to Oner Cloud for the writer only, with its records, comments, files and logo, hides the local copy and answers the team `id`; a retry resumes | local only |
+| `move` | `team`, `project`: copies a personal project to Oner Cloud for the writer only, with its records, comments, files and logo, hides the local copy and answers the team `id`; a retry resumes. When others see the project of an earlier move by now, the records go to a new one. One shared while it moves answers 409 and takes nothing more; the next move sends everything to a new one | local only |
 | `person` | `operation`, `name`, `remove?` | local only |
 | `me` | `operation`, `name`: the person's own new name, also on their records and comments. In a team a name another member has answers 409; on this computer a name from People becomes the person's own | both |
 
@@ -346,6 +346,9 @@ loopback redirect; the authorization server describes itself at
 `{ error: { code, message, details? } }`, and an `edit` whose `before` no longer matches answers
 409 with `details.current`.
 
+A request may carry `X-Visible-To: me` to work only with projects nobody else sees: any other project
+and its records answer 404, as hidden ones do. The app sends it with what it moves to Oner Cloud.
+
 | Request | Purpose |
 | --- | --- |
 | `GET /api/me`, `GET /api/members` | The signed-in member; and the workspace's people, each of them with `avatarUrl` or `null`. |
@@ -358,7 +361,7 @@ loopback redirect; the authorization server describes itself at
 | `GET /api/projects?item=&scope=` with `X-Profile` | The team part of the app's snapshot in one request: `{ projects, items, workspaces, proposals }` as above, the open `item` read whole. The app's server reads team data this way. `If-None-Match` answers 304 when nothing changed. |
 | `GET /api/projects?record=&scope=` with `X-Profile` | `{ item }`, one team record in full, by its id or uuid; `scope` may be left out. An older Oner Cloud answers with the snapshot, and the app's server then reads the record from `?item=`. |
 | `GET /api/projects?comments=1` with `X-Profile` | `{ scope, comments }` as above, without agents' notes and what was said on records the member does not see. An older Oner Cloud answers with the snapshot, and the app's server then has none to give. |
-| `POST /api/projects`, `PATCH /api/projects/{id}` | `{ operation, name, purpose?, members? }` creates, and `{ name?, purpose?, members? }` changes. A `group` there, a group's id or `null`, is how Oner 0.21 moves a project in the member's own list; `POST /api/order` does it now. `members` holds member ids, the writer always among them, or `null` for the whole workspace. |
+| `POST /api/projects`, `PATCH /api/projects/{id}` | `{ operation, name, purpose?, members? }` creates, and `{ name?, purpose?, members? }` changes. A `group` there, a group's id or `null`, is how Oner 0.21 moves a project in the member's own list; `POST /api/order` does it now. `members` holds member ids, the writer always among them, or `null` for the whole workspace. A creation repeated with the same `operation` answers the project it made, and 409 when another member made it or when more people see it now than `members` asks for. |
 | `PATCH /api/projects/{id}/entries` | `{ uses?, rules?, repos? }`, each an object by project id, rule name or repository, adds, changes or, with `null`, removes single entries. A repository without a `role` keeps the one it has. Two people changing different ones both keep theirs. A repository another project has answers 409. |
 | `PATCH /api/projects/{id}/sections` | `{ sections, renamed?, before? }`, as the `sections` change above, answers the project with its `sections`. |
 | `PATCH /api/projects/{id}/documents` | `{ places, before? }`, as the `documents` change above. `places` also accepts a document's id; `before` always uses uuids. |
@@ -369,7 +372,7 @@ loopback redirect; the authorization server describes itself at
 | `POST /api/order/team` | `{ order, groups }` from the workspace's owner becomes everyone's. What others changed for themselves stays, except for the rank of a project whose group changes with this: it stood among other projects. |
 | `GET /api/records?project=&query=&all=true` | Record summaries, each with `priority` as `{ value, name }` or `null` and `link`, the record's page in the app. Every record answer carries `link`. Each word of `query` matches the id, title or description, in any order; records with every word in the title come first. |
 | `GET /api/records/{uuid}` | One record with comments and files. |
-| `POST /api/records` | `{ operation, project, title, description?, kind?, assignee?, executor?, parentId?, groupTitle?, visibleTo? }`; `operation` becomes the uuid. `assignee` is a member's name. `parentId` is the id of the main task, a record of the same project. |
+| `POST /api/records` | `{ operation, project, title, description?, kind?, assignee?, executor?, parentId?, groupTitle?, visibleTo? }`; `operation` becomes the uuid. `assignee` is a member's name. `parentId` is the id of the main task, a record of the same project. Repeated with the same `operation`, it answers the record it made, and 404 once that one is in another project. |
 | `PATCH /api/records/{uuid}` | `{ operation, before, changes }`. `priority` in `before` and `changes` is a level name (`Urgent`, `High`, `Medium`, `Low`) or `null`. `parentId` is the id of a main task in the same project, never the record or one below it, or `null`. `groupTitle` is the section of a document, an existing or a new one, or `null`. `visibleTo` is `me` or `null`. |
 | `POST /api/records/{uuid}/comments` | `{ operation, text, agentActivity?, executor?, question?, answerTo?, choice? }`. An agent must give `executor`; from a person it is ignored. |
 | `POST /api/records/{uuid}/comments/import` | `{ operation, text, client, executor?, agentActivity?, question?, answerTo? }` brings over a comment an agent wrote on this computer, as `move` copies its project. Only the app may send it, not an agent or a page in a browser, and only into a project the member made and alone can see; anything else answers 403. |

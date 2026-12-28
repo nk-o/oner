@@ -570,6 +570,18 @@ export function markMoved(project, team, records) {
   return saveLocal(root, raw, changes);
 }
 
+// The move id kept for a key (cloud, member and local project), so a repeated move by the same account goes on.
+export const moveId = key => readChanges(workFolder(workspaceRoot())).changes.moveIds?.[key];
+// A move of the same project in another tab may have replaced `was` first; both then go on with its id.
+export function renewMoveId(key, was) {
+  const root = workFolder(workspaceRoot());
+  const { raw, changes } = readChanges(root), kept = changes.moveIds?.[key];
+  if (kept !== was) return kept;
+  const id = randomUUID();
+  changes.moveIds = { ...changes.moveIds, [key]: id };
+  if (saveLocal(root, raw, changes)) return id;
+}
+
 export function uploadProjectMedia({ uuid, project }, type, bytes) {
   if (!present(uuid) || !present(project)) return { status: 400, error: 'Choose a record and destination for the file.' };
   if (!projects().items.some(row => row.uuid === uuid && row.project === project)) return missing;
