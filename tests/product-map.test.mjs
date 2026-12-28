@@ -221,6 +221,10 @@ test('on a phone a pressed card stays under the finger, and a task picked in it 
   await page.locator('.m-task').filter({hasText: 'Preview'}).click();
   await page.getByRole('link', {name: 'Open Preview a banner'}).click();
   await page.locator('.o-record :is(h1,[aria-label=Title])').filter({hasText: 'Preview a banner'}).first().waitFor();
+  // The way up finds the card it came from under others that now stand in one column.
+  await page.goto(url + '/product?part=reports');
+  await page.getByRole('button', {name: 'Up a level'}).press('Enter');
+  await page.locator('[data-node=reports] .b-press:focus').waitFor();
 });
 
 test('on a phone a part is corrected over its details, and a new name is not lost by accident', async t => {

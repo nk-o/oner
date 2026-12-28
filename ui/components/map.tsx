@@ -12,8 +12,8 @@ import { Status } from './status';
 import { navigate } from './store';
 
 type Link = {from: string; to: string; n: number; notes: string[]};
-// What waits on a person first: a narrow card has no room for the last ones.
-const order = ['Needs decision', 'In progress', 'In review', 'To do', 'Paused', 'Backlog'];
+// What waits on a person first.
+const order = ['Needs decision', 'In review', 'In progress', 'To do', 'Paused', 'Backlog'];
 const strongest = (a: Link, b: Link) => b.n - a.n;
 
 /** On the way in, only the first step beyond the open branch stands for the other end of a link. */

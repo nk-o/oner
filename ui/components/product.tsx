@@ -41,7 +41,7 @@ export function useArrival(path: string[]) {
     if (history.state?.top) page.scrollTop = history.state.top;
     if (!known || document.activeElement !== document.body) return;
     const back = up && from && page.querySelector<HTMLElement>(`button[data-node="${CSS.escape(deepest!)}"],[data-node="${CSS.escape(from)}"] button`);
-    if (back && !history.state?.top) back.closest('[data-node]')!.scrollIntoView({block: 'nearest'});
+    if (back && history.state?.top === undefined) back.closest('[data-node]')!.scrollIntoView({block: 'nearest'});
     (back || page.querySelector<HTMLElement>('.l-frame h1,.x-center h1') || page.querySelector<HTMLElement>('.x-map button'))?.focus({preventScroll: true});
   }, []);
 }

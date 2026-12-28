@@ -51,7 +51,7 @@ function Lines({links, order, held, lent}: {links: Pick<Link, 'from' | 'to'>[]; 
       const cols = [...Map.groupBy(cards.values(), c => c.col)].sort(([a], [b]) => a - b).map(([, list]) => ({x: list[0].x, w: list[0].w,
         gaps: list.map((c, n) => c.y + c.h + (list[n + 1] ? Math.min(6, (list[n + 1].y - c.y - c.h) / 2) : 8))}));
       const both = new Set(held ? [] : links.map(l => l.from + ' ' + l.to)), ends = new Map<string, {name: string; kind: string; y: number}[]>();
-      // Each end gets a place of its own on the edge of the card, in the order of what it leads to. Lines that share a lane share the end too, and so do all of one kind where the card is too low for them.
+      // Each end gets a place of its own on the edge of the card, in the order of what it leads to. Lines that share a lane share the end too, and so do all that come, or all that go, where the card is too low for them.
       function end(key: string, right: boolean, kind: string, name: string, y: number) {
         const list = ends.get(key + right) ?? [], card = cards.get(key)!;
         if (!list.some(e => e.name === name)) list.push({name, kind, y});
@@ -72,7 +72,7 @@ function Lines({links, order, held, lent}: {links: Pick<Link, 'from' | 'to'>[]; 
           lanes.push(way > 0 ? {x1: x, x2: x + w, y} : {x1: x + w, x2: x, y});
         }
         const named = (lane?: Lane) => lane ? kind + lane.y : l.from + ' ' + l.to;
-        return [{key: l.from + ' ' + l.to, a, b, right, back, mutual, kind, lanes, start: end(l.from, right, kind, named(lanes[0]), lanes[0]?.y ?? yb), stop: end(l.to, back, kind, named(lanes.at(-1)), lanes.at(-1)?.y ?? ya)}];
+        return [{key: l.from + ' ' + l.to, a, b, right, back, mutual, kind, lanes, start: end(l.from, right, mutual ? kind + ' in' : kind, named(lanes[0]), lanes[0]?.y ?? yb), stop: end(l.to, back, kind + ' in', named(lanes.at(-1)), lanes.at(-1)?.y ?? ya)}];
       });
       draw(routes.map(({key, a, b, right, back, mutual, kind, lanes, start, stop}) => {
         const s = right ? 1 : -1, t = back ? 1 : -1, y2 = stop(), x2 = (back ? b.x + b.w : b.x) + t * 3;
@@ -113,7 +113,7 @@ export function Ends({held, links, spots}: {held: string; links: Link[]; spots: 
 
 /** `marked`: what a picked task or plan touches, shown instead of the links of the held card. `main` is what the task is about. `about` goes with the words on a held card where no sidebar stands beside the page. */
 export function Board({zones, links, most, marked, main, plain, about}: {zones: Zone[]; links: Link[]; most: number; marked?: Set<string>; main?: string; plain?: boolean; about?: (key: string) => ReactNode}) {
-  const {lit, light} = useDesk(), {docked} = useBeside(), [over, point] = useState(''), [width, fit] = useState(1240), timer = useRef(0), ref = useRef<HTMLDivElement>(null), pressed = useRef<number>(undefined), id = useId();
+  const {lit, light} = useDesk(), {docked} = useBeside(), [over, point] = useState(''), [width, fit] = useState(() => document.querySelector('.x-map')?.clientWidth ?? 1240), timer = useRef(0), ref = useRef<HTMLDivElement>(null), pressed = useRef<number>(undefined), id = useId();
   // On a phone the cards stand under each other, and words take the place of lines.
   const lined = width > 520, cols = columns(zones, lined ? Math.min(most, Math.floor((width + 40) / (plain ? 200 : 180))) : 1), spots = new Map(zones.flatMap(z => z.spots.map(s => [s.key, s] as const)));
   const at = new Map(cols.flatMap((list, col) => list.flatMap(z => z.spots).map((s, row) => [s.key, {col, row}] as const)));
@@ -140,11 +140,14 @@ export function Board({zones, links, most, marked, main, plain, about}: {zones: 
   useEffect(() => { if (pinned && document.activeElement === document.body) cardOf(pinned).querySelector('button')!.focus({preventScroll: true}); }, [pinned]);
   useEffect(() => {
     const key = (e: KeyboardEvent) => { if (lit.node && !lit.task && freeEscape(e)) light({}); };
-    // A press beside the cards lets go, also in the margins of the page.
-    const page = ref.current!.closest('.o-page')!, press = (e: Event) => { if ((lit.node || lit.task || lit.plan) && !(e.target as Element).closest('button,a')) light({}); };
+    // A press beside the cards lets go, also in the margins of the page. One that closes a menu does only that.
+    const page = ref.current!.closest('.o-page')!;
+    let covered = false;
+    const down = () => { covered = overlaid(); }, press = (e: Event) => { if (!covered && (lit.node || lit.task || lit.plan) && !(e.target as Element).closest('button,a,.b-card,.b-ends')) light({}); };
+    page.addEventListener('pointerdown', down, true);
     addEventListener('keydown', key);
     page.addEventListener('click', press);
-    return () => { removeEventListener('keydown', key); page.removeEventListener('click', press); };
+    return () => { removeEventListener('keydown', key); page.removeEventListener('pointerdown', down, true); page.removeEventListener('click', press); };
   }, [lit]);
   function hold(key: string) {
     // The words of the card held before leave their room to the page, or at its end there would be nothing to scroll by.
