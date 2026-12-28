@@ -25,13 +25,14 @@ function flowing(zones: Zone[], links: Link[]) {
 }
 
 function useProducts() {
-  const {products, items, fold} = useProjects(), {main, rest} = useShelf(), ids = new Set(products.map(p => p.id)), tasks = Map.groupBy(fold(items.filter(open)), i => i.project);
+  const {products, items, fold} = useProjects(), {main, rest} = useShelf(), ids = new Set(products.map(p => p.id)), tasks = Map.groupBy(items.filter(open), i => i.project);
   const links: Link[] = products.flatMap(p => (p.related ?? []).filter(id => ids.has(id)).map(id => ({from: p.id, to: id, notes: p.usesFor?.[id] ? [p.usesFor[id]] : []})));
   // Where few lines find room, those to what most others use come first.
   const users = Map.groupBy(links, l => l.to);
   links.sort((a, b) => users.get(b.to)!.length - users.get(a.to)!.length);
   const spot = (p: Project) => {
-    const busy = ['Needs decision', 'In progress'].flatMap(status => { const list = (tasks.get(p.id) ?? []).filter(i => i.status === status); return list.length ? [<Sum key={status} tasks={list}/>] : []; });
+    const own = fold(tasks.get(p.id) ?? []);
+    const busy = ['Needs decision', 'In progress'].flatMap(status => { const list = own.filter(i => i.status === status); return list.length ? [<Sum key={status} tasks={list}/>] : []; });
     return {key: p.id, sign: <Mark id={p.id}/>, name: p.name, sum: busy.length ? busy : undefined, open: (press: React.MouseEvent<HTMLElement>) => { single(press); leave(); navigate(pathTo(p)); }};
   };
   const zones = [...Map.groupBy([...main, ...rest], node => node.group)].map(([group, nodes]) => ({name: group?.name ?? '', spots: nodes.flatMap(node => node.list as Project[]).filter(p => ids.has(p.id)).map(spot)})).filter(z => z.spots.length);
@@ -45,10 +46,10 @@ export function Products() {
 }
 
 export function ProductsGrowth() {
-  const {products, items, fold} = useProjects(), mapped = products.filter(p => p.mapped), tasks = Map.groupBy(fold(items.filter(i => open(i) && !paper(i))), i => i.project);
+  const {products, items, fold} = useProjects(), mapped = products.filter(p => p.mapped), tasks = Map.groupBy(items.filter(i => open(i) && !paper(i)), i => i.project);
   useArrival([]);
   return <Growth title="Where the work goes" still={mapped.filter(p => !p.weeks).map(p => p.name)}
-    rows={mapped.filter(p => p.weeks).map(p => ({key: p.id, sign: <Mark id={p.id}/>, name: p.name, weeks: p.weeks!, fresh: p.fresh ?? 0, planned: tasks.get(p.id)?.length ?? 0, href: pathTo(p, 'growth')}))}/>;
+    rows={mapped.filter(p => p.weeks).map(p => ({key: p.id, sign: <Mark id={p.id}/>, name: p.name, weeks: p.weeks!, fresh: p.fresh ?? 0, planned: fold(tasks.get(p.id) ?? []).length, href: pathTo(p, 'growth')}))}/>;
 }
 
 export function OfProducts() {

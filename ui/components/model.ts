@@ -132,6 +132,7 @@ export function readLocation() {
     const project = read.records.projectFor(place.project ?? '');
     if (place.project ? project?.mapped === undefined : !read.records.products.length) place = {project: place.project, tab: 'today'};
     else if (project) place.view ??= kept('product') === 'features' ? 'features' : 'map';
+    if (place.view === 'growth' && !read.records.growing(project)) place.view = project && 'map';
   }
 }
 const withAgents = (address: string) => agents ? address + (address.includes('?') ? '&' : '?') + 'agents=1' : address;
@@ -267,12 +268,13 @@ function readRecords(data: Snapshot) {
   // The map of all products holds those with a map of their own, and what is linked with another project.
   const linked = new Set(data.projects.flatMap(p => (p.related ?? []).filter(projectFor).flatMap(id => [p.id, id])));
   const products = data.projects.some(p => p.mapped) ? data.projects.filter(p => p.mapped || linked.has(p.id)) : [];
+  const growing = (project?: Project) => !!(project ? project.weeks : products.some(p => p.mapped && p.weeks));
   const byRecord = data.proposals?.length && new Map(items.map(i => [recordKey(i), i]));
   const pending = (data.proposals ?? []).flatMap(p => {
     const item = byRecord && byRecord.get(recordKey(p));
     return item && item.project === p.project ? [{...p,item}] : [];
   });
-  return { ...data, items, originals, maps, products, pending, account, avatarOf, workspace, workspaceLabel, roster, readers, personSuffix,
+  return { ...data, items, originals, maps, products, growing, pending, account, avatarOf, workspace, workspaceLabel, roster, readers, personSuffix,
     projectFor, resolveProject, groupFor, resolveGroup, named, projectSuffix, projectLabel, subtasks, parentOf, fold };
 }
 

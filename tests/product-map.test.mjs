@@ -203,25 +203,38 @@ test('all products stand on one map with what each uses; one without a map stand
 test('growth counts a change once for each top part and says what stands out; without changes there is none', async t => {
   const day = ago => new Date(Date.now() - ago * 864e5).toISOString().slice(0, 10);
   const changes = [...Array(6).fill({at: day(6), parts: ['gallery','carousel','stock']}), ...Array(5).fill({at: day(7), parts: ['pages','checkout']}), {at: day(83), parts: ['cart']}, {at: day(84), parts: ['reports']}, {at: day(1), parts: ['gone']}];
-  const {page, map} = await shop(t, '/product', {changes, weeks: [1,0,0,0,0,0,0,0,0,0,5,7], fresh: 2, others: [{id: `team:${scope}:p-000000000002`, name: 'Skylark', scope, shared: true, mapped: 4}]});
+  const other = `team:${scope}:p-000000000002`, {page, map, items} = await shop(t, '/product', {changes, weeks: [1,0,0,0,0,0,0,0,0,0,5,7], fresh: 2, others: [{id: other, name: 'Skylark', scope, shared: true, mapped: 4}]});
+  // A main task of another product hides none of this one's.
+  items.push({...items[3], title: 'Bigger shop', uuid: 'item-9', id: 'S-1', project: other, parts: []});
+  items[2].parentId = 'S-1';
   map.find(p => p.id === 'carousel').since = day(2);
   await page.reload();
   await page.getByRole('button', {name: 'Growth'}).click();
   const rows = () => page.locator('a.g-row').evaluateAll(list => list.map(e => [e.querySelector('b').innerText, e.querySelector('[role=img]').ariaLabel, ...[...e.querySelectorAll('small')].map(s => s.textContent)]));
   assert.deepEqual(await rows(), [
-    ['Pages', '11 changes in 12 weeks, 6 this week', '1 new', '1 planned'], ['Stock', '6 changes in 12 weeks, 6 this week', '', '2 planned'],
-    ['Cart', '6 changes in 12 weeks, 0 this week', '', '1 planned'], ['Reports', '0 changes in 12 weeks, 0 this week', '', '']]);
+    ['Pages', '11 changes in 12 weeks, 11 in the last 4, 6 this week', '1 new', '1 planned'], ['Stock', '6 changes in 12 weeks, 6 in the last 4, 6 this week', '', '2 planned'],
+    ['Cart', '6 changes in 12 weeks, 5 in the last 4, 0 this week', '', '1 planned'], ['Reports', '0 changes in 12 weeks, 0 in the last 4, 0 this week', '', '']]);
   assert.deepEqual((await page.locator('.g-notes > *').allInnerTexts()).map(text => text.split('\n')[0]), ['Pages takes the most work', 'Pages and Stock change together']);
+  assert.match(await page.locator('.g-notes > *').first().innerText(), /92% of the changes in four weeks/);
   await page.locator('.g-notes a', {hasText: 'change together'}).click();
   await page.waitForURL(/part=stock/);
   await page.goBack();
   await page.getByRole('button', {name: 'Up a level'}).click();
   await page.waitForURL(/\/product\?view=growth$/);
-  assert.deepEqual(await rows(), [['Paperlane', '13 changes in 12 weeks, 7 this week', '2 new', '4 planned']]);
+  assert.deepEqual(await rows(), [['Paperlane', '13 changes in 12 weeks, 12 in the last 4, 7 this week', '2 new', '4 planned']]);
   assert.match(await page.locator('.g-still').innerText(), /Skylark/);
+  // A held part may go inside another while it is looked at.
+  await page.goto(url + '/product?view=map');
+  await page.locator('[data-node=stock] .b-press').click();
+  await page.getByRole('heading', {name: 'Changes'}).waitFor();
+  map.find(p => p.id === 'stock').parent = 'cart';
+  await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+  await page.locator('[data-node=stock]').waitFor({state: 'detached'});
+  await page.getByRole('heading', {name: 'Most depends on'}).or(page.getByRole('heading', {name: 'Plans'})).first().waitFor();
   const {page: old} = await shop(t, '/product?view=growth');
   await old.locator('.b-board').waitFor();
   assert.equal(await old.getByRole('button', {name: 'Growth'}).count(), 0);
+  assert.equal(new URL(old.url()).search, '?view=map');
 });
 
 test('on a phone a pressed card stays under the finger, and a task picked in it opens from its own line', async t => {

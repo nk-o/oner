@@ -149,9 +149,9 @@ function History({aside}: {aside: boolean}) {
 const Aside = ({on, children}: {on: boolean; children: ReactNode}) => <div className="o-aside" data-away={on || undefined} inert={on}><div>{children}</div></div>;
 
 export function View({aside}: {aside: boolean}) {
-  const {project, group, projects, products, pending} = useProjects();
+  const {project, group, projects, pending} = useProjects();
   const {here, decides, isMe, canEdit, writable} = useDesk(), [review, setReview] = useState<string>();
-  if (place.tab === 'product') return project ? <ProductView/> : place.view === 'growth' && products.some(p => p.weeks) ? <ProductsGrowth/> : <Products/>;
+  if (place.tab === 'product') return project ? <ProductView/> : place.view === 'growth' ? <ProductsGrowth/> : <Products/>;
   if (group && !projects.some(p => p.group === group.id)) return <Calm title="No projects in this group yet" text="Drag one to it in the list, or move one from its menu."/>;
   if (place.tab === 'documents') return <Documents/>;
   if (place.tab === 'history') return <History aside={aside}/>;

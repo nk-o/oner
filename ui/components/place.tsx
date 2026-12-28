@@ -140,7 +140,7 @@ function OfProduct({project}: {project: Project}) {
   const latest = product?.all.filter(p => p.parent && !p.features && recentFeature(p,7) && (!part || p !== part && p.path.includes(part))).sort((a,b) => time(b.since) - time(a.since)) ?? [];
   const {lower} = useBeside();
   useFollow();
-  const node = part || !lit.node ? undefined : product?.byId.get(lit.node), held = lit.task ? undefined : node, above = lit.task ? node : undefined;
+  const node = part ? undefined : product?.top.find(p => p.id === lit.node), held = lit.task ? undefined : node, above = lit.task ? node : undefined;
   const back = <><header/><button className="s-back" onClick={() => { light(above ? {node: above.id} : {}); lower(); }}>Back to {above?.name ?? 'the map'}</button></>;
   const ends = product && !part && {links: connections(product), spots: new Map(product.top.map(p => [p.id, {sign: <Sign part={p}/>, name: p.name}]))};
   if (held && ends) return <>{back}<Named mark={<Sign part={held} size={32}/>} name={held.name}>{held.what && <p>{held.what}</p>}<button className="o-chip o-stand" onClick={e => enter(held, e)}>Open {held.name}</button></Named>
