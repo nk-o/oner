@@ -189,7 +189,14 @@ test('on a phone a change being read stays in place while others come and go, an
     const box = list.getBoundingClientRect();
     done([...list.querySelectorAll('article')].some(row => { const {top, bottom} = row.getBoundingClientRect(); return Math.min(bottom,box.bottom) - Math.max(top,box.top) > 40; }));
   }))));
-  // Someone else decides one above it.
+  // A whole group that Undo brings back is where it was.
+  const first = dialog.getByRole('article', {name: 'Add a basket'}), {y} = await first.boundingBox();
+  await dialog.getByText('Reject all').click();
+  await dialog.getByRole('heading', {name: '1 change to confirm'}).waitFor();
+  await dialog.getByRole('button', {name: 'Undo'}).click();
+  await left(10);
+  assert.equal((await first.boundingBox()).y, y);
+  // Someone else decides one above the change being read.
   await read.evaluate(e => e.scrollIntoView({block: 'center'}));
   let place = await at();
   closed.add('check:0');

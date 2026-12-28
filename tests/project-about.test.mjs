@@ -383,7 +383,7 @@ test('on a phone Undo, the settings of a group and its chevron are in reach', {
   await page.addInitScript(() => {
     let keys = 0;
     const seen = Object.assign(new EventTarget(), { scale: 1, offsetTop: 0, type(height, on = seen, what = 'resize') { keys = height; on.dispatchEvent(new Event(what)); } });
-    Object.defineProperty(seen, 'height', { get: () => innerHeight - keys });
+    Object.defineProperty(seen, 'height', { get: () => document.documentElement.clientHeight - keys });
     Object.defineProperty(window, 'visualViewport', { value: seen });
   });
   const keyboard = height => page.evaluate(height => visualViewport.type(height), height);
@@ -502,6 +502,17 @@ test('on a phone Undo, the settings of a group and its chevron are in reach', {
   // When Safari has moved the page to a field and back, that is all it says of the keyboard.
   await page.evaluate(() => visualViewport.type(340, window, 'scroll'));
   await until(async () => (await at(save)).bottom <= 324, 'Save is clear of the keyboard');
+  // Its first keyboard moves the page at once, and until that is back the window is no taller than what is seen of it.
+  await keyboard(0);
+  await until(async () => (await at(save)).bottom > 364, 'the keyboard is gone');
+  await page.evaluate(() => {
+    let moved = true;
+    Object.defineProperty(window, 'innerHeight', { configurable: true, get: () => moved ? visualViewport.height : document.documentElement.clientHeight });
+    window.scrollTo = () => { if (moved) setTimeout(() => { moved = false; }, 50); };
+    visualViewport.type(300);
+    dispatchEvent(new Event('scroll'));
+  });
+  await until(async () => (await at(save)).bottom <= 364, 'Save is clear of the first keyboard');
   // On its side a phone has room for the line being typed only, and then not even for that.
   await page.setViewportSize({ width: 664, height: 331 });
   await keyboard(201);

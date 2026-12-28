@@ -65,7 +65,7 @@ export function Sheet({trigger, button, open, setOpen, finalFocus, keys, ...show
   useEffect(() => {
     if (!open) return;
     const viewport = visualViewport!;
-    let reveal: ReturnType<typeof typing>, moved = 0;
+    let reveal: ReturnType<typeof typing>, moved = 0, until = 0;
     // Safari's tab bar and landscape keyboard together can leave even a negative visible height.
     function resize(event?: Event) {
       const sheet = popup.current, field = typing();
@@ -105,10 +105,15 @@ export function Sheet({trigger, button, open, setOpen, finalFocus, keys, ...show
         latest.current?.show({text: 'Turn the phone upright to type'});
       }
     }
-    // Safari moves the page to a field that got the focus without a tap. The drawer puts it back, but measures the keyboard too early for that and hears of nothing later.
-    function settle() {
-      clearTimeout(moved);
-      moved = window.setTimeout(() => viewport.dispatchEvent(new Event('resize')), 250);
+    // Safari moves the page to a field that got the focus without a tap, and to any with its first keyboard. In a page that is moved, and until the window has its height again, the drawer knows of no keyboard, and later it hears of nothing.
+    function settle(event?: Event) {
+      if (event) until = performance.now() + 500;
+      cancelAnimationFrame(moved);
+      if (typing()) scrollTo(0, 0);
+      moved = requestAnimationFrame(() => {
+        if (innerHeight - viewport.height < 1 && performance.now() < until) settle();
+        else viewport.dispatchEvent(new Event('scroll'));
+      });
     }
     viewport.addEventListener('resize', resize);
     window.addEventListener('scroll', settle);
@@ -116,7 +121,7 @@ export function Sheet({trigger, button, open, setOpen, finalFocus, keys, ...show
     return () => {
       viewport.removeEventListener('resize', resize);
       window.removeEventListener('scroll', settle);
-      clearTimeout(moved);
+      cancelAnimationFrame(moved);
       // A swipe takes the field away with the keyboard still in it. What saves on leaving its field, as a note does, saves then too.
       typing()?.blur();
     };

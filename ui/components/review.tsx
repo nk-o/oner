@@ -26,9 +26,9 @@ function hold(panel: RefObject<HTMLElement | null>, was?: Stood, gone?: number):
   if (!was) return {top: list.scrollTop, high, room: 0, size, parts};
   const [edge, above, under] = (({scrollPaddingTop, paddingTop, paddingBottom}) => [scrollPaddingTop, paddingTop, paddingBottom].map(parseFloat))(getComputedStyle(list)), same = size === was.size;
   const now = new Map(parts.map(part => [part.key, part])), left = was.parts.filter(part => now.has(part.key)), came = parts.find(({key}) => !was.parts.some(part => part.key === key));
-  const place = gone ? was.parts[gone].at : pressing() && was.decided === was.top ? came?.at : undefined;
+  const passed = gone ? (part: Part) => part.at < was.parts[gone].at : came && pressing() && was.decided === was.top ? (part: Part) => now.get(part.key)!.at < came.at : undefined;
   const read = left.filter(({key, at, end}) => key && end > was.top + edge && at < was.top + was.high), hand = ['focus-visible', 'hover', 'focus-within'].map(state => list.querySelector<HTMLElement>(`article:${state}`)?.dataset.proposal);
-  const kept = place !== undefined ? left.findLast(part => part.at < place)! : same && hand.map(key => read.find(part => part.key === key)).find(Boolean) || read[0] || left.findLast(part => part.at <= was.top)!;
+  const kept = passed ? left.findLast(passed)! : same && hand.map(key => read.find(part => part.key === key)).find(Boolean) || read[0] || left.findLast(part => part.at <= was.top)!;
   // A list that got shorter is already cut to its new end here. At its start it stays there while only its lines break anew.
   const cut = list.scrollTop + high > list.scrollHeight - 1, moved = was.top || came || left.length < was.parts.length ? now.get(kept.key)!.at - kept.at : 0;
   const top = (cut ? Math.max(list.scrollTop, was.top) : list.scrollTop) + moved, last = parts.at(-1)!;
