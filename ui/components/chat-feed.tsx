@@ -16,6 +16,7 @@ import { recordPath, useProjects, type RecordItem } from './model';
 import { useMedia } from './people';
 import { Art, Initial } from './rows';
 import { useSheet, useSheetButton } from './sheet';
+import { AtWork, Start } from './start';
 import { navigate } from './store';
 
 type Member = {id: string; name: string};
@@ -66,10 +67,10 @@ function words(message: Message, members: Member[]) {
 
 function TaskCard({item}: {item: RecordItem}) {
   const count = item.comments.filter(c => !c.agentActivity).length;
-  return <a className="o-chat-card" href={recordPath(item) + '#discussion'}>
+  return <div className="o-chat-card"><a href={recordPath(item) + '#discussion'}>
     <Art item={item} size={24}/><span><small>{[item.id, item.status].filter(Boolean).join(' · ')}</small>{item.title}</span>
     {(!item.shared || item.whole) && <small><Glyph name="comment" size={15}/>{count}<span className="sr-only"> comments</span></small>}
-  </a>;
+  </a><AtWork item={item}/><Start item={item}/></div>;
 }
 
 export type Actions = Record<'reply' | 'save' | 'create' | 'jump' | 'copy' | 'link' | 'retry' | 'drop', (m: Message) => void> & {react: (m: Message, emoji: string) => void};

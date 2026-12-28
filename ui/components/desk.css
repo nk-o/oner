@@ -246,6 +246,16 @@ a.o-bubble:hover { background: var(--fill2); }
 .o-chip[data-quiet]:hover { background: var(--fill1); color: var(--ink); }
 .o-chip:disabled { opacity: .4; cursor: default; }
 .o-chip[data-danger] { color: var(--danger); }
+/* One button in two parts: what it does, and the other ways to do it. */
+.o-start { display: inline-flex; border-radius: 18px; background: #fff; box-shadow: var(--lift); }
+.o-start > .o-chip { display: inline-flex; align-items: center; min-height: 34px; padding: 0 7px 0 14px; border-radius: 18px 0 0 18px; background: none; box-shadow: none; white-space: nowrap; }
+.o-start > .o-chip:hover { background: var(--fill1); }
+.o-start > .o-act { width: 32px; height: auto; border-radius: 0 18px 18px 0; }
+.o-start > .o-act > svg:first-child { display: none; }
+.o-at-work { min-width: 0; font-size: 14px; }
+.o-at-work > :not(span) { flex: none; }
+.o-at-work > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.o-at-work small { color: inherit; }
 .o-write { flex: 1; display: flex; align-items: center; gap: 6px; min-height: 44px; padding: 5px 5px 5px 16px; border-radius: 22px; background: #fff; box-shadow: var(--lift); }
 .o-write input { flex: 1; min-height: 34px; outline: none; }
 .o-send { display: grid; place-items: center; flex: none; width: 34px; height: 34px; min-height: 0; padding: 0; border-radius: 50%; color: #fff; background: var(--ink); transition: background-color .12s; }
@@ -648,7 +658,9 @@ a.o-chip { display: inline-flex; align-items: center; }
 .o-latest .model-face { background: #fff; }
 .o-latest p { display: -webkit-box; -webkit-line-clamp: 4; -webkit-box-orient: vertical; overflow: hidden; margin-top: 4px; font-size: 13.5px; line-height: 1.42; color: #45454b; overflow-wrap: anywhere; }
 .o-now { color: #1f6fe5; }
+.o-now > span { flex: 1; min-width: 0; overflow-wrap: anywhere; }
 .o-now b { font-weight: 540; }
+.o-now span span { display: block; font-size: 13px; line-height: 18px; font-weight: 430; }
 .o-now small { color: inherit; }
 .o-dates { display: grid; gap: 2px; font-size: 13px; line-height: 19px; color: var(--quiet); }
 .o-private { display: flex; align-items: center; gap: 5px; font-size: 13px; line-height: 20px; color: var(--quiet); }
@@ -866,7 +878,12 @@ a.o-chip { display: inline-flex; align-items: center; }
   .o-lead > .o-id { flex: 0 1 auto; }
   .o-lead > .o-does { flex: none; }
 }
-@container main (max-width: 440px) { .o-lead:has(.unsaved) .o-id > small { display: none; } }
+@container main (max-width: 440px) {
+  .o-lead:has(.unsaved) .o-id > small { display: none; }
+  .o-does > .o-start > .o-chip, .o-does > .o-start > .o-act > .lucide, .o-does > .o-at-work > span { display: none; }
+  .o-does > .o-start > .o-act { width: var(--key,36px); height: var(--key,36px); border-radius: 50%; }
+  .o-does > .o-start > .o-act > svg:first-child { display: block; }
+}
 /* What is being written, the actions for picked rows and why a text was not saved stay above the notes, and their list ends where the words begin. */
 .o-main:has(.o-composer:is([data-active],.o-bulk), .o-record article > form > .actions > [role=alert]) > .o-notes { z-index: 2; }
 /* Beside notes and on a phone the actions for picked rows take a second line rather than lose their names. */

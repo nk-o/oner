@@ -8,6 +8,7 @@ import { Glyph, type GlyphName } from './glyphs';
 import { messageTime } from './message-time.mjs';
 import { agents, clean, placePath, recordPath, useProjects, when, type Comment, type RecordItem } from './model';
 import { Agent, Art, Initial, Mark } from './rows';
+import { useWhose } from './start';
 import { Spin } from './list';
 
 /** What scrolls the record: the whole page. */
@@ -90,7 +91,10 @@ export function Latest({item, discuss}: {item: RecordItem; discuss: () => void})
 }
 
 /** The agent at work on the record, and for how long. */
-export const Now = ({working}: {working: NonNullable<RecordItem['working']>}) => <p className="o-now"><Spin/><b>{working.executor.split(' · ').at(-1)}</b><small>{age(working.since)}</small></p>;
+export function Now({working}: {working: NonNullable<RecordItem['working']>}) {
+  const whose = useWhose(), model = working.executor.split(' · ')[1];
+  return <p className="o-now"><Spin/><span><b>{whose(working)}</b>{model && <span>{model}</span>}</span><small>{age(working.since)}</small></p>;
+}
 
 /** Whether the last comment lies below what the record shows as it opens. What is in sight is not said again beside itself. */
 export function useOutOfSight(item: RecordItem) {

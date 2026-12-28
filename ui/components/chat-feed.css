@@ -25,10 +25,13 @@
 .o-chat-quote span, .o-chat-preview > span:last-of-type { min-width: 0; text-overflow: ellipsis; overflow: hidden; white-space: nowrap; }
 .o-chat-quote svg, .o-chat-preview svg { flex: none; }
 
-.o-chat-card { display: flex; width: min(430px,100%); align-items: center; gap: 12px; padding: 11px 14px; margin-block: 6px 4px; border-radius: 15px; background: #fff; box-shadow: var(--lift); font-size: 14px; font-weight: 560; line-height: 20px; }
+.o-chat-card { display: flow-root; width: min(430px,100%); margin-block: 6px 4px; border-radius: 15px; background: #fff; box-shadow: var(--lift); font-size: 14px; line-height: 20px; }
+.o-chat-card > a { display: flex; align-items: center; gap: 12px; padding: 11px 14px; border-radius: 15px; font-weight: 560; }
+.o-chat-card > :is(.o-start,.o-at-work) { margin: 0 14px 12px 50px; }
+.o-chat-card > .o-at-work { display: flex; }
 .o-chat-card:hover { box-shadow: 0 0 0 1px #0003, var(--shadow-sm); }
-.o-chat-card small { display: block; font-size: 13px; font-weight: 410; }
-.o-chat-card > small { display: flex; align-items: center; flex: none; gap: 4px; margin-left: auto; }
+.o-chat-card > a small { display: block; font-size: 13px; font-weight: 410; }
+.o-chat-card > a > small { display: flex; align-items: center; flex: none; gap: 4px; margin-left: auto; }
 .o-chat-branch { display: flex; align-items: center; flex-wrap: wrap; gap: 2px 8px; width: fit-content; margin: 6px -6px 0; padding: 4px 6px; border-radius: 10px; font-size: 13px; color: var(--quiet); }
 .o-chat-branch:hover, .o-chat-branch[aria-current] { background: var(--fill1); color: var(--ink); }
 .o-chat-branch > span { display: flex; }
