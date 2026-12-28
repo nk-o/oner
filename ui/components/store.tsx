@@ -3,7 +3,7 @@ import { findProject, isPage, projectWrite } from '../project-model.mjs';
 import { projectDrafts } from '../project-drafts.js';
 import type { Plan } from './agent';
 import type { Desk } from './desk';
-import { addressOf, behind, found, isNamed, isOpen, isOver, opened, place, placePath, projectData, readLocation, recordKey, recordPath, settings, settingsPath, type Data, type Drafts, type RecordItem, type Save, type Snapshot, type Values } from './model';
+import { addressOf, behind, found, isNamed, isOpen, isOver, opened, place, placePath, projectData, readLocation, recordKey, recordPath, settings, settingsPath, type Comment, type Data, type Drafts, type Place, type RecordItem, type Save, type Snapshot, type Values } from './model';
 
 const profile = document.querySelector<HTMLMetaElement>('meta[name=draft-profile]')!.content;
 const headers = { 'X-Profile': profile };
@@ -92,12 +92,14 @@ function withText(data: Snapshot): Snapshot {
   const item = opened?.team && data.items.find(isOpen), text = item && texts.get(recordKey(item));
   return text ? {...data, items: data.items.map(i => isOpen(i) && i.shared ? {...i, ...text, whole: true} : i)} : data;
 }
-function showText() {
+/** Adds to the snapshot what was read apart from it. */
+function fill(add: (data: Snapshot) => Snapshot) {
   const same = answered?.data === saved;
-  saved = withText(saved!);
+  saved = add(saved!);
   if (same && answered) answered.data = saved;
   latest = pendingChanges.reduce((data, apply) => apply(data), saved);
 }
+const showText = () => fill(withText);
 const reading = new Map<string, Promise<RecordItem | undefined>>();
 function fetchText(ref: string, scope?: string) {
   const query = new URLSearchParams({record: ref, ...(scope && {scope})}).toString();
@@ -115,21 +117,39 @@ async function readText(id: number) {
   showText();
   publish({data: readData(), unread: false});
 }
-// A pointer resting on a team record is about to open it, so its text is on the way before the click.
+// What was said lately on a team's records, which the snapshot leaves out. Only History shows it, so it is read while that is on screen.
+let lately: {tag: string | null; by: Map<string, Comment[]>} | undefined;
+const withTalk = (data: Snapshot): Snapshot => lately ? {...data, items: data.items.map(i => i.shared ? {...i, lately: lately!.by.get(recordKey(i))} : i)} : data;
+const tells = (at: Place) => at.tab === 'history' && !at.archive;
+let asked = 0, heard = 0;
+async function readTalk() {
+  const id = ++asked, response = await fetch('/api/projects?comments=1', {headers: {...headers, ...(lately?.tag && {'If-None-Match': lately.tag})}}).catch(() => undefined);
+  if (!response?.ok) return;
+  const {scope, comments = []}: {scope?: string; comments?: (Comment & {record: string})[]} = await response.json();
+  // What a pointer asked for ahead shows until the page it opened has an answer of its own, not after it.
+  if (id < heard) return;
+  heard = id;
+  lately = {tag: response.headers.get('ETag'), by: Map.groupBy(comments, c => recordKey({uuid: c.record, scope}))};
+  if (!saved) return;
+  fill(withTalk);
+  publish({data: readData()});
+}
+// A pointer resting on a team record is about to open it, so its text is on the way before the click, and so is what History shows.
 let resting = 0;
 // Counts saved changes, so a text asked for before one does not stand for what it left.
 let written = 0;
 function foresee(event: Event) {
   clearTimeout(resting);
   const link = (event.target as Element).closest?.<HTMLAnchorElement>('a[href]');
-  const record = link?.origin === location.origin ? addressOf(new URL(link.href)).record : undefined;
+  const to = link?.origin === location.origin ? addressOf(new URL(link.href)) : undefined, record = to?.record, delay = event.type === 'pointerdown' ? 0 : 60;
+  if (to?.place && tells(to.place) && !asked) resting = window.setTimeout(readTalk, delay);
   const item = record && saved?.items.find(i => isNamed(record, i));
   if (!item?.scope || texts.has(recordKey(item))) return;
   const {uuid, scope} = item;
   resting = window.setTimeout(async () => {
     const at = written, item = await fetchText(uuid, scope);
     if (item && at === written && !texts.has(recordKey(item))) keepText(item);
-  }, event.type === 'pointerdown' ? 0 : 60);
+  }, delay);
 }
 
 // The map read last is asked for along with pages that need none, so going between them reads nothing anew.
@@ -149,6 +169,7 @@ async function update() {
   if (map) url.searchParams.set('map', map);
   pending = true;
   void readText(id);
+  if (tells(place) && !opened) void readTalk();
   try {
     const response = await fetch(url, {headers: {...headers, ...(answered?.data === saved && answered && {'If-None-Match': answered.tag})}});
     if (!response.ok && response.status !== 304) throw Object.assign(new Error('Could not load projects.'), {status: response.status});
@@ -164,7 +185,7 @@ async function update() {
         groups: [...result.groups ?? [], ...team.groups ?? []], teamOrder: team.teamOrder, order: {...team.order, ...result.order}});
     }
     const tag = response.headers.get('ETag');
-    latest = saved = withText(result);
+    latest = saved = withText(withTalk(result));
     answered = tag ? {tag, data: saved} : undefined;
     publish({data: readData(), lost: false, waiting: false});
     // The page shows what came, also when the map it turns out to need does not.
@@ -375,6 +396,8 @@ export async function load() {
   setTimeout(() => void loadMarkdown(), 300);
   addEventListener('pointerover', foresee);
   addEventListener('pointerdown', foresee);
+  // Out of the window it comes over nothing else.
+  addEventListener('pointerout', event => { if (!event.relatedTarget) clearTimeout(resting); });
   addEventListener('focus', resume);
   addEventListener('online', resume);
   addEventListener('pageshow', event => { if (event.persisted) resume(); });

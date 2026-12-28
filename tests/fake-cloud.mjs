@@ -52,6 +52,13 @@ function snapshot(origin, q) {
     const record = Object.values(state.records).find((r) => [r.uuid, r.id].includes(q.record) && visible.some((p) => p.id === r.project));
     return record ? { body: { item: { uuid: record.uuid, scope, description: record.description, comments: record.comments } } } : refuse(404, 'not_found', 'No such record');
   }
+  // Nor does it know `comments`, the start of what was said lately.
+  if (q.comments && !state.old) {
+    const since = new Date(Date.now() - 30 * 864e5).toISOString();
+    const comments = Object.values(state.records).filter((r) => visible.some((p) => p.id === r.project)).flatMap((r) => r.comments.filter((c) => !c.agentActivity && c.createdAt > since)
+      .map(({ id, author, client = null, executor = null, body, createdAt }) => ({ record: r.uuid, id, author, client, executor, body: body.slice(0, 400), createdAt })));
+    return { body: { scope, comments: comments.sort((a, b) => b.createdAt.localeCompare(a.createdAt)) } };
+  }
   const members = [me, { id: 'm-2', name: 'Robin Member' }];
   const workspace = { name: 'Oner Cloud', version: sha(JSON.stringify([scope, me.id])), people: members.map((m) => m.name),
     members: members.map(({ id, name }) => ({ id, name })), memberId: me.id, owner: state.owner, writer: me.name, avatars: me.avatarUrl ? { [me.name]: src(me.avatarUrl) } : {} };

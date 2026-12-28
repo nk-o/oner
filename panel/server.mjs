@@ -13,7 +13,7 @@ import { fileURLToPath } from 'node:url';
 import { admitted, cookieHeader, proof, useLink } from './access.mjs';
 import { askAgent, installedAgents } from './agent.mjs';
 import { cloudUrl, signedInMember } from './cloud.mjs';
-import { cloudAction, cloudChat, cloudFile, cloudProjects, cloudRecord, cloudScope, cloudStatus, cloudUpload, cloudWorkspace, cloudWrite } from './cloud-projects.mjs';
+import { cloudAction, cloudChat, cloudComments, cloudFile, cloudProjects, cloudRecord, cloudScope, cloudStatus, cloudUpload, cloudWorkspace, cloudWrite } from './cloud-projects.mjs';
 import { moveProject } from './cloud-move.mjs';
 import { imageAction, keepAvatar, privateImageRevision, projectImage, unsentAvatar } from './project-images.mjs';
 import { maxUpload } from './project-media.mjs';
@@ -189,6 +189,10 @@ function handler(port) {
         if (!body && url.searchParams.has('record')) {
           const item = [null, cloudScope()].includes(url.searchParams.get('scope')) ? await cloudRecord(url.searchParams.get('record')) : undefined;
           return item ? send(res, 200, { item }) : send(res, 404, { error: 'Item unavailable.' });
+        }
+        if (!body && url.searchParams.has('comments')) {
+          const { status, ...talk } = await cloudComments();
+          return status ? send(res, status, talk) : sendTagged(req, res, JSON.stringify(talk), 'application/json');
         }
         if (imageAction(body?.action) && req.headers['x-profile'] !== panelId) {
           return send(res, 409, { error: 'Reload the original Projects panel before saving an image.' });

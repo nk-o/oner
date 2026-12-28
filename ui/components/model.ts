@@ -49,6 +49,8 @@ export type RecordItem = Target & {
   agentActivity?: boolean; working?: {executor: string; holder: string; since: string; seenAt: string} | null; question?: Question | null; comments: Comment[]; updatedAt?: string; createdAt?: string;
   /** Set on a team record once its text and discussion are read; a list comes without them. */
   whole?: boolean;
+  /** The start of each comment of the last 30 days on a team record, read for History. */
+  lately?: Comment[];
   parentId?: string; related?: string[]; relatedProjects?: string[]; labels?: string[]; url?: string;
   /** Where a document stands among those of its section, the lowest first; null stands before them all. An Oner Cloud from before places sends none. */
   place?: number | null;
@@ -156,6 +158,8 @@ export const cap = (value: string) => value[0].toUpperCase() + value.slice(1);
 export const when = (date?: string) => date ? new Date(date).toLocaleDateString('en', { month: 'short', day: 'numeric', year: 'numeric' }) : '';
 export const projectSearchText = (project: Project) => [project.name, project.workspace].filter(Boolean).join(' · ');
 const displayName = (name: string) => name.trim().replace(/\s+/g, ' ');
+/** What is known here of the talk on a record: all of it, or on a team record nobody opened what was said lately. */
+export const talk = ({comments, lately = []}: RecordItem) => [...lately.filter(l => !comments.some(c => c.id === l.id)), ...comments];
 export const participants = (item: RecordItem) => [item.assignee, item.creator, ...item.comments.map(c => c.author)].filter(Boolean);
 export const resource = (item: RecordItem) => ['document', 'reference', 'idea'].includes(item.kind);
 export const archived = (item: RecordItem) => item.bucket === 'archive';

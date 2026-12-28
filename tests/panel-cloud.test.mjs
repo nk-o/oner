@@ -60,6 +60,7 @@ test('signed out, the app shows only personal data and never calls the cloud', a
   assert.deepEqual(data.items.map(item => item.title), ['Plan the garden']);
   assert.deepEqual(data.projects.map(p => p.id), ['personal']);
   assert.deepEqual(data.workspaces, {});
+  assert.deepEqual(await read('?comments=1'), { comments: [] });
   const write = await post('/api/projects', { action: 'create', uuid: randomUUID(), project: `team:${'0'.repeat(64)}:p-0123456789`, kind: 'task', title: 'X', team: 'v' });
   assert.equal(write.status, 401);
   const { panelId } = await (await fetch(url('/api/panel'))).json();
@@ -1023,6 +1024,71 @@ test('a member starts from the team’s order and keeps only what they change', 
   await toast.getByRole('button', { name: 'Undo' }).click();
   await lists('Birch Cedar Hop Date Gum Den');
   await own({ Den: .5, Fig: 1, Ash: 2 }, { Fig: 'Den', Ash: 'Den' });
+});
+
+test('History of a team project shows what was said lately, though a list comes without discussions', {
+  skip: !process.env.PLAYWRIGHT_CORE && 'Set PLAYWRIGHT_CORE to run Chromium',
+}, async t => {
+  const { chromium } = createRequire(import.meta.url)(process.env.PLAYWRIGHT_CORE), browser = await launch(chromium, cookie);
+  t.after(() => browser.close());
+  const page = await browser.newPage();
+  page.setDefaultTimeout(5000);
+  const scope = createHash('sha256').update(cloudUrl).digest('hex'), project = `team:${scope}:${projectSeed.id}`, team = (await read()).workspaces[scope].version;
+  const say = text => post('/api/projects', { action: 'comment', uuid: recordSeed.uuid, id: randomUUID(), text, project, team });
+  await say('Ready for Monday.');
+  const link = page.getByRole('link', { name: 'History' }), said = page.locator('.o-said', { hasText: recordSeed.title });
+
+  // An Oner Cloud from before this leaves History as it was.
+  await fetch(`${cloudUrl}/__old?on=1`);
+  await page.goto(url('/project/0123456789'));
+  await link.click();
+  await page.locator('.o-page .o-row, .o-calm').first().waitFor();
+  assert.deepEqual([(await read('?comments=1')).comments, await said.count()], [[], 0]);
+  await fetch(`${cloudUrl}/__old`);
+
+  // The answer a pointer asked for ahead shows while the page's own is still out.
+  const held = [];
+  let hold = true;
+  await page.route('**/api/projects?comments=1', async route => {
+    const response = await route.fetch();
+    if (hold) await new Promise(go => held.push(go));
+    await route.fulfill({ response });
+  });
+  const asked = async times => { for (let i = 0; held.length < times; i++) { assert.ok(i < 150, 'it was asked for'); await page.waitForTimeout(20); } };
+  await page.goto(url('/project/0123456789'));
+  await link.hover();
+  await asked(1);
+  await link.click();
+  await asked(2);
+  held[0]();
+  await said.filter({ hasText: 'Ready for Monday.' }).waitFor();
+  const before = await said.count();
+  held[1]();
+  // What an agent leaves for the next one stays out, and what a person says comes with the next look at the page, also when an older answer comes after it.
+  const look = () => page.evaluate(() => dispatchEvent(new Event('focus')));
+  await look();
+  await asked(3);
+  hold = false;
+  await fetch(`${cloudUrl}/api/records/${recordSeed.uuid}/comments`, { method: 'POST', headers: { 'content-type': 'application/json', authorization: `Bearer ${JSON.parse(readFileSync(join(home, '.oner/cloud/session.json'), 'utf8')).accessToken}` },
+    body: JSON.stringify({ operation: randomUUID(), text: 'For the next agent', agentActivity: true }) });
+  await say('One more thing.');
+  await look();
+  await said.filter({ hasText: 'One more thing.' }).waitFor();
+  held[2]();
+  await page.waitForTimeout(200);
+  assert.equal(await said.count(), before + 1);
+  // The same words stand on the record once, though they are known from both.
+  await said.filter({ hasText: 'One more thing.' }).getByRole('link').click();
+  await page.locator('.comment').filter({ hasText: 'One more thing.' }).waitFor();
+  await page.goBack();
+  await said.filter({ hasText: 'One more thing.' }).waitFor();
+  assert.equal(await said.count(), before + 1);
+  // The archive shows no talk and asks for none.
+  const archive = url('/project/0123456789/archive'), astray = [];
+  page.on('request', request => { if (page.url() === archive && request.url().includes('comments=')) astray.push(request.url()); });
+  await page.goto(archive);
+  await page.locator('.o-page .o-row, .o-calm').first().waitFor();
+  assert.deepEqual(astray, []);
 });
 
 test('one name and avatar, set in Settings, show on team and personal work and replace the old ones', {
