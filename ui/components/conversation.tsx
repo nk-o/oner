@@ -66,9 +66,8 @@ export function Conversation({room, target, thread, beside, active}: {room: Room
     wait(true);
     try {
       const ready = foreseen(key, cursor);
-      const answer: Page = await (ready?.page ?? call({action: 'history', room: room.id, thread, ...cursor}, controller.signal).then((page: History) => ({...page, since})));
+      const result: Page = await (ready?.page ?? call({action: 'history', room: room.id, thread, ...cursor}, controller.signal).then((page: History) => ({...page, since})));
       if (controller.signal.aborted) return;
-      const result = current(answer);
       fail(undefined);
       const firstUnread = thread ? result.root?.threadInfo?.firstUnread : room.firstUnread;
       if (thread && !page) unread.current = firstUnread;
@@ -87,30 +86,34 @@ export function Conversation({room, target, thread, beside, active}: {room: Room
           return void load({after: last});
         } else if (thread && !page && firstUnread) cursor = {around: firstUnread};
       }
+      // Whoever has gone up in what was seen before goes on reading there, also past what this page holds.
+      const reading = !page && early && !updating && !end.current ? Number(anchor.current?.row.dataset.message) : 0;
+      const stays = !!reading && [result.root, ...result.messages].some(m => m?.id === reading);
+      if (reading && !stays && cursor.around !== reading) return void load({around: reading});
       const el = feed.current!;
       if (cursor.before) moveTo({top: el.scrollTop, height: el.scrollHeight});
       else if (cursor.after) moveTo({top: el.scrollTop});
-      // Whoever has gone up in what was seen before goes on reading there.
-      else if (!updating && !(!page && early && !end.current && result.messages.some(m => String(m.id) === anchor.current?.row.dataset.message))) moveTo({target: cursor.around ?? 'end'});
+      else if (!updating && !stays) moveTo({target: cursor.around ?? 'end'});
       else if (end.current && !page?.newer) moveTo({target: 'end'});
       if (!cursor.before && !cursor.after) revision.current = ready?.revision ?? room.revision;
       // This page reaches the end, so a message sent before it was asked for is in it, or gone.
       if (!ready && !result.newer && !cursor.before && !(updating && cursor.around)) settled.current = sent;
       set(old => {
-        if (!old) return result;
-        const previous = current(old);
-        if (cursor.before) return {...previous, root: result.root, messages: [...result.messages, ...previous.messages], older: result.older};
-        if (cursor.after) return {...previous, root: result.root, messages: [...previous.messages, ...result.messages], newer: result.newer};
-        if (!updating) return result;
+        // The server may have taken one more by now.
+        const next = current(result), previous = old && current(old);
+        if (!previous) return next;
+        if (cursor.before) return {...previous, root: next.root, messages: [...next.messages, ...previous.messages], older: next.older};
+        if (cursor.after) return {...previous, root: next.root, messages: [...previous.messages, ...next.messages], newer: next.newer};
+        if (!updating) return next;
         if (cursor.around) {
-          const visible = new Map(result.messages.map(m => [m.id, m]));
-          return {...previous, root: result.root, messages: previous.messages.map(m => visible.get(m.id) ?? m)};
+          const visible = new Map(next.messages.map(m => [m.id, m]));
+          return {...previous, root: next.root, messages: previous.messages.map(m => visible.get(m.id) ?? m)};
         }
         // Replace the overlap, keeping earlier pages. Never splice a disjoint tail onto old history.
-        const first = result.messages[0]?.id;
+        const first = next.messages[0]?.id;
         const cut = previous.messages.findIndex(m => m.id === first);
-        if (cut < 0) return result;
-        return {...result, older: previous.older, messages: [...previous.messages.slice(0, cut), ...result.messages]};
+        if (cut < 0) return next;
+        return {...next, older: previous.older, messages: [...previous.messages.slice(0, cut), ...next.messages]};
       });
     } catch (error) {
       if (!controller.signal.aborted) fail({message: (error as Error).message, cursor, updating, lost: !(error as Refusal).status});
@@ -283,7 +286,8 @@ export function Conversation({room, target, thread, beside, active}: {room: Room
     parked.current = null;
     jump.current = why;
     const tail = page?.newer ? recall(key) : page;
-    if (tail) { set(tail); moveTo({target: 'end'}); }
+    if (tail) set(tail);
+    if (tail || !page) moveTo({target: 'end'});
     if (target) navigate(chatPath(room.id, undefined, thread));
     else void load();
   }

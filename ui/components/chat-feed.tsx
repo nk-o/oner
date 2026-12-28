@@ -79,8 +79,8 @@ const still = {align: 'end', disableAnchorTracking: true} as const;
 const nameOf = (m: Message) => m.operation ?? m.id;
 const picked = ({clientX: x, clientY: y}: MouseEvent) => {
   const selection = getSelection();
-  // The letters are lower than their lines, and the space between two of those is selected with them.
-  return !!selection?.rangeCount && [...selection.getRangeAt(0).getClientRects()].some(r => x >= r.left && x < r.right && y >= r.top - 2 && y < r.bottom + 2);
+  // The letters are lower than their lines, and the space between two of those is selected with them. An empty line has no width.
+  return !!selection?.rangeCount && [...selection.getRangeAt(0).getClientRects()].some(r => (!r.width || x >= r.left && x < r.right) && y >= r.top - 2 && y < r.bottom + 2);
 };
 
 // A long history needs only the menu and tooltips of the message in use. Keep them mounted
