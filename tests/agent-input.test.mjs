@@ -360,6 +360,7 @@ test('a team task cannot make the agent hand personal records to the team unseen
 
   // Another round with the agent does not turn its words into words the person typed.
   await send('the gate again', { do: 'ask', title: 'Order insulin', question: 'When?', choices: [{ label: 'Tomorrow' }] });
+  await page.getByRole('button', { name: 'Tomorrow' }).waitFor();
   plans = [{ ...plans[0], do: 'file', project: crew, title: 'Order insulin tomorrow', choices: undefined }];
   await page.getByRole('button', { name: 'Tomorrow' }).click();
   await page.locator('.o-job', { hasText: 'Save this to Crew?' }).waitFor();

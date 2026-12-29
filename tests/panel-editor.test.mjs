@@ -187,6 +187,17 @@ test('editor media handles a file once per paste or drop, retries, cancels and u
   await transfer('paste');
   await page.getByRole('button', { name: 'Retry upload' }).waitFor();
   await page.getByRole('button', { name: 'Cancel upload' }).click();
+  // Canceled before the server has proved itself, a file is not sent at all.
+  let answer;
+  const held = new Promise(done => { answer = done; }), uploads = [];
+  page.on('request', request => { if (request.method() === 'POST') uploads.push(request.url()); });
+  await page.route('**/api/proof?*', async route => { await held; return route.continue(); });
+  await transfer('paste');
+  await page.getByRole('button', { name: 'Cancel upload' }).click();
+  answer();
+  await page.unroute('**/api/proof?*', { behavior: 'wait' });
+  await page.waitForTimeout(100);
+  assert.deepEqual(uploads, []);
   await page.getByRole('button', { name: 'Save changes' }).click();
   await page.waitForSelector('article [role=status]:text-is("Saved on this device")');
   assert.equal((await getProjects()).items.find(i => i.uuid === uuid).description, '![Lake.gif](' + path + ')Notes');

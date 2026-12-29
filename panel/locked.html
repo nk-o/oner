@@ -30,8 +30,11 @@
 <script>
   setInterval(async () => {
     if (document.hidden) return;
-    const answer = await fetch('/api/cloud').catch(() => null);
-    if (answer?.ok) location.reload();
+    // Only the server this page came from has the answer to its hash, and gives it to a browser it let in.
+    const answer = await fetch('/api/proof?wait=__WAIT__').then(response => response.ok && response.json()).catch(() => null);
+    if (!answer) return;
+    const hash = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(answer.proof));
+    if ([...new Uint8Array(hash)].map(byte => byte.toString(16).padStart(2, '0')).join('') === '__HASH__') location.reload();
   }, 1500);
 </script>
 </body>

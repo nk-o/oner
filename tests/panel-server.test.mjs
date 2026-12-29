@@ -1,12 +1,13 @@
 import assert from 'node:assert/strict';
 import { execFileSync, spawn, spawnSync } from 'node:child_process';
+import { randomUUID } from 'node:crypto';
 import { chmodSync, existsSync, mkdirSync, readFileSync, renameSync, statSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { createRequire } from 'node:module';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { launch } from './let-in.mjs';
-import { cookie, enter, env, exec, fetch, home, openLog, PORT, repo, token, until, url } from './panel.mjs';
+import { cookie, enter, env, exec, fetch, getProjects, home, openLog, PORT, post, repo, token, until, url } from './panel.mjs';
 
 test('any number of --open runs leave one server and open the browser each time', async () => {
   const runs = await Promise.all([exec(['--open']), exec(['--open']), exec(['--open'])]);
@@ -163,6 +164,76 @@ test('a browser without the cookie learns what to do and continues where it was 
   await site.getByRole('link').click();
   await site.waitForURL(url('/'));
   assert.equal(await site.locator('meta[name=token]').getAttribute('content'), token);
+});
+
+test('open tabs wait for their own server while another program has its port', {
+  skip: !process.env.PLAYWRIGHT_CORE && 'Set PLAYWRIGHT_CORE to run Chromium',
+}, async (t) => {
+  const { chromium } = createRequire(import.meta.url)(process.env.PLAYWRIGHT_CORE);
+  const browser = await launch(chromium, cookie);
+  t.after(() => browser.close());
+  const uuid = randomUUID();
+  assert.equal((await post('/api/projects', { action: 'create', project: 'personal', kind: 'task', title: 'Water the garden', uuid })).status, 200);
+  const open = async (path, options) => {
+    const page = await browser.newPage(options);
+    page.setDefaultTimeout(5000);
+    await page.goto(url(path));
+    return page;
+  };
+  const record = await open('/projects?item=' + uuid);
+  const comment = record.getByRole('textbox', { name: 'Comment' });
+  await comment.fill('Use the rain barrel');
+  const body = record.getByRole('textbox', { name: 'Description' });
+  await body.waitFor();
+  const list = await open('/');
+  await list.getByText('Water the garden').first().waitFor();
+  const settings = await open('/settings');
+  await settings.getByRole('dialog', { name: 'Settings' }).waitFor();
+  const locked = await open('/', { storageState: undefined });
+  await locked.getByRole('heading', { name: 'Open Oner from a terminal' }).waitFor();
+  const tabs = { record, list, settings, locked };
+  const loads = [];
+  for (const [name, tab] of Object.entries(tabs)) tab.on('load', () => loads.push(name));
+
+  const panel = await (await fetch(url('/api/panel'))).json();
+  process.kill(panel.pid);
+  await until(() => fetch(url('/api/panel')).then(() => false, () => true));
+  const sent = [], asked = new Set();
+  let status = 200;
+  const other = createServer((req, res) => {
+    asked.add(req.url.split('?')[0]);
+    if (req.method !== 'GET') sent.push(req.url.split('?')[0]);
+    req.resume();
+    if (!req.url.startsWith('/api/')) return res.setHeader('Content-Type', 'text/html').end('<title>Another program</title>');
+    res.writeHead(status, { 'Content-Type': 'application/json' }).end(JSON.stringify({ ...panel, pid: 1, outdated: false, proof: 'f'.repeat(64) }));
+  });
+  await new Promise(done => other.listen(PORT, '127.0.0.1', done));
+  t.after(() => other.close());
+
+  await body.evaluate(element => {
+    const data = new DataTransfer();
+    data.items.add(new File(['GIF89a'], 'garden.gif', { type: 'image/gif' }));
+    element.dispatchEvent(new ClipboardEvent('paste', { bubbles: true, cancelable: true, clipboardData: data }));
+  });
+  await record.getByRole('button', { name: 'Send comment' }).click();
+  await settings.evaluate(() => window.dispatchEvent(new Event('focus')));
+  status = 401;
+  await list.getByText('Water the garden').first().click();
+  status = 200;
+  await until(() => asked.has('/api/panel') && asked.has('/api/projects'));
+  await new Promise(done => setTimeout(done, 2000));
+  assert.deepEqual({ sent, loads }, { sent: [], loads: [] });
+
+  other.closeAllConnections();
+  await new Promise(done => other.close(done));
+  await enter((await exec(['--open'])).out);
+  await comment.waitFor();
+  assert.equal(await comment.inputValue(), 'Use the rain barrel');
+  await record.getByRole('button', { name: 'Send comment' }).click();
+  await until(async () => (await getProjects()).items.find(item => item.uuid === uuid).comments.length === 1);
+  await Promise.all([settings.waitForEvent('load'), settings.evaluate(() => window.dispatchEvent(new Event('focus')))]);
+  await locked.context().addCookies([{ name: cookie.split('=')[0], value: cookie.slice(cookie.indexOf('=') + 1), url: url('/') }]);
+  await locked.locator('.o-page').first().waitFor();
 });
 
 test('a key that others could read is replaced, and the server that used it too', async () => {

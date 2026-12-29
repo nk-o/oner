@@ -3,6 +3,7 @@ import { findProject, isPage, projectWrite } from '../project-model.mjs';
 import { projectDrafts } from '../project-drafts.js';
 import type { Plan } from './agent';
 import type { Desk } from './desk';
+import { proven, read as readServer } from './server';
 import { addressOf, behind, found, isNamed, isOpen, isOver, opened, place, placePath, projectData, readLocation, recordKey, recordPath, settings, settingsPath, type Comment, type Data, type Drafts, type Place, type RecordItem, type Save, type Snapshot, type Values } from './model';
 
 const profile = document.querySelector<HTMLMetaElement>('meta[name=draft-profile]')!.content;
@@ -10,7 +11,7 @@ const headers = { 'X-Profile': profile };
 const token = document.querySelector<HTMLMetaElement>('meta[name=token]')!;
 
 export async function renewToken() {
-  const page = await fetch('/projects');
+  const page = await readServer('/projects');
   const html = new DOMParser().parseFromString(await page.text(), 'text/html');
   if (!page.ok || html.querySelector<HTMLMetaElement>('meta[name=draft-profile]')?.content !== profile) {
     throw new Error('Waiting for the original Projects panel to reconnect.');
@@ -24,10 +25,10 @@ export const onCloud = () => !!state.data && !state.data.cloudUrl;
 export type Refusal = Error & {status?: number; reason?: string; conflicts?: Values};
 
 export async function post(path: string, body: object, signal?: AbortSignal) {
-  const send = () => fetch(path, {
+  const send = () => proven(signal).then(() => fetch(path, {
     method: 'POST', signal, headers: { ...headers, 'Content-Type': 'application/json', 'X-Token': token.content },
     body: JSON.stringify(body),
-  });
+  }));
   let response = await send().catch(error => {
     throw signal?.aborted ? error : new Error(onCloud() ? 'No connection to Oner. Check your internet and try again.' : 'Oner isn’t answering. Check that it is running.');
   });
@@ -104,7 +105,7 @@ const reading = new Map<string, Promise<RecordItem | undefined>>();
 function fetchText(ref: string, scope?: string) {
   const query = new URLSearchParams({record: ref, ...(scope && {scope})}).toString();
   let read = reading.get(query);
-  if (!read) reading.set(query, read = fetch('/api/projects?' + query, {headers}).then(async response => response.ok ? (await response.json()).item : undefined)
+  if (!read) reading.set(query, read = readServer('/api/projects?' + query, {headers}).then(async response => response.ok ? (await response.json()).item : undefined)
     .catch(() => undefined).finally(() => { if (reading.get(query) === read) reading.delete(query); }));
   return read;
 }
@@ -123,7 +124,7 @@ const withTalk = (data: Snapshot): Snapshot => lately ? {...data, items: data.it
 const tells = (at: Place) => at.tab === 'history' && !at.archive;
 let asked = 0, heard = 0;
 async function readTalk() {
-  const id = ++asked, response = await fetch('/api/projects?comments=1', {headers: {...headers, ...(lately?.tag && {'If-None-Match': lately.tag})}}).catch(() => undefined);
+  const id = ++asked, response = await readServer('/api/projects?comments=1', {headers: {...headers, ...(lately?.tag && {'If-None-Match': lately.tag})}}).catch(() => undefined);
   if (!response?.ok) return;
   const {scope, comments = []}: {scope?: string; comments?: (Comment & {record: string})[]} = await response.json();
   // What a pointer asked for ahead shows until the page it opened has an answer of its own, not after it.
@@ -171,7 +172,7 @@ async function update() {
   void readText(id);
   if (tells(place) && !opened) void readTalk();
   try {
-    const response = await fetch(url, {headers: {...headers, ...(answered?.data === saved && answered && {'If-None-Match': answered.tag})}});
+    const response = await readServer(url, {headers: {...headers, ...(answered?.data === saved && answered && {'If-None-Match': answered.tag})}});
     if (!response.ok && response.status !== 304) throw Object.assign(new Error('Could not load projects.'), {status: response.status});
     const result: Snapshot | undefined = response.status === 304 ? undefined : await response.json();
     if (request !== id || pendingChanges.length) return;
@@ -259,7 +260,7 @@ export const saveMine = (body: Mine, scope?: string) =>
 // contain several later moves. A partial snapshot cannot tell a removal from an outage.
 export async function readSnapshot() {
   const known = answered;
-  const response = await fetch('/api/projects', {headers: {...headers, ...(known && {'If-None-Match': known.tag})}});
+  const response = await readServer('/api/projects', {headers: {...headers, ...(known && {'If-None-Match': known.tag})}});
   const data: Snapshot | undefined = response.status === 304 ? known?.data : response.ok ? await response.json() : undefined;
   if (!data || data.cloudUnavailable) throw new Error('Could not check the latest changes. Try again.');
   return data;
@@ -381,7 +382,7 @@ addEventListener('popstate', () => {
 
 // import() answers a frame late even once the module is here, and a record would show without its text for that frame.
 export let markdownModule: typeof import('./markdown.js') | undefined;
-export const loadMarkdown = async () => markdownModule = await import('./markdown.js');
+export const loadMarkdown = () => proven().then(async () => markdownModule = await import('./markdown.js'));
 
 export async function load() {
   try {
@@ -408,7 +409,7 @@ export async function load() {
   setInterval(async () => {
     if (document.hidden || !state.data?.imageRevision) return;
     try {
-      const {imageRevision} = await (await fetch('/api/projects?images=1', {headers})).json();
+      const {imageRevision} = await (await readServer('/api/projects?images=1', {headers})).json();
       if (imageRevision !== state.data?.imageRevision) await update();
     } catch { publish({lost:true}); }
   }, 1500);
