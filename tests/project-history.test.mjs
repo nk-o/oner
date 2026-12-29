@@ -85,7 +85,7 @@ test('a link, an explanation, a normalized repository and its role use one stack
 });
 
 test('Redo restores More, the order and the same named group; a partial restoration retries without duplicating it', { skip: !chromium }, async t => {
-  const { page, open, garden, saved, menu, travel, button, projects, write } = await desk(t, 17833);
+  const { page, open, garden, saved, menu, travel, button, projects, until, write } = await desk(t, 17833);
   write({ action: 'order', order: { [garden]: 1, personal: 2 } });
   await open();
   await menu(garden, 'Move down');
@@ -116,6 +116,8 @@ test('Redo restores More, the order and the same named group; a partial restorat
   await settings.getByLabel('Rule', { exact: true }).fill('Water first');
   await button('Save').click();
   await settings.getByText('Water first').waitFor();
+  // The page shows the rule before it is saved.
+  await until(() => Object.keys(group().rules).length);
   const rules = group().rules;
   await travel();
   assert.deepEqual(group().rules, {});
