@@ -58,7 +58,7 @@ type Receipt = {done: Edit[]; problem?: string; retry?: boolean};
 export type Replay = {settings?: string; apply?: (data: Snapshot) => Snapshot; send: (data: Snapshot) => Promise<unknown>};
 type Action = Receipt & {page: string; record?: Ref; draft?: (undo: boolean) => void; replay?: Record<Direction, Replay>};
 const accountOf = (workspaces: Snapshot['workspaces']) => JSON.stringify(Object.entries(workspaces).map(([scope, w]) => [scope, w.version, w.memberId]).sort());
-type NewRecord = {uuid: string; title: string; project: string; kind: string; description?: string; next?: boolean; priority?: string | null; parentId?: string; parts?: string[]};
+type NewRecord = {uuid: string; title: string; project: string; kind: string; description?: string; next?: boolean; priority?: string | null; parentId?: string; parts?: string[]; visibleTo?: RecordItem['visibleTo']};
 export type Desk = ReturnType<typeof useDeskState>;
 export const DeskContext = createContext<Desk>(null!);
 export const useDesk = () => useContext(DeskContext);
@@ -641,16 +641,16 @@ function useDeskState() {
   }
   // The uuid comes from the caller, so a retry after a lost answer finds the record instead of adding another.
   // The record shows at once, without the id it gets when it is saved.
-  async function put({uuid, title, project, kind, description = '', next, priority, parentId, parts}: NewRecord, draft?: Action['draft']) {
+  async function put({uuid, title, project, kind, description = '', next, priority, parentId, parts, visibleTo}: NewRecord, draft?: Action['draft']) {
     const target = projectFor(project);
     if (!target) throw new Error('This project is no longer here.');
     const scope = target.shared ? target.scope : undefined, at = new Date().toISOString();
-    const item: RecordItem = {uuid, scope, shared: target.shared, id: '', project, title, description, kind, bucket: homeBucket(kind), status: 'To do', parentId, parts,
+    const item: RecordItem = {uuid, scope, shared: target.shared, id: '', project, title, description, kind, bucket: homeBucket(kind), status: 'To do', parentId, parts, visibleTo,
       priority: priorityOf(priority ?? null), creator: writer(scope), comments: [], createdAt: at, updatedAt: at, whole: true};
     let problem: string | undefined;
     const saving = change(data => ({...data, items: data.items.some(i => i.uuid === uuid && i.scope === scope) ? data.items : [...data.items, item],
       ...(next && !problem && {next: [...data.next ?? [], {uuid, scope}]})}), async () => {
-      await save({action: 'create', uuid, project, kind, title, description, parentId, parts}, target);
+      await save({action: 'create', uuid, project, kind, title, description, parentId, parts, visibleTo}, target);
       if (priority) await save({action: 'edit', uuid, changes: {priority}, before: {priority: null}}, target);
       if (next) {
         try { await saveMine({action: 'next', uuid}, scope); }

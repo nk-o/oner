@@ -170,7 +170,7 @@ places leaves `place` out, and the page then offers no order within a section.
 project sees. To everyone else, the owner of the workspace included, a private record answers as missing,
 and it is in no list, search or technical task they read. The member who added a record and the workspace's
 owner may hide it, others get 403; `canHide` tells the page whether the reader may, and an agent does not
-get it. A subtask of a private record reads to others with `parentId` as `null`. The assignee of a record
+get it. A subtask added on the page of a private record is private as well. Any other subtask of it reads to others with `parentId` as `null`. The assignee of a record
 must still see it, so hiding one that somebody else has answers 400. Choosing who sees a record leaves
 `updatedAt` alone. The name of its section stays private with it until someone writes the project's
 sections. Deleting that section leaves the document in it, unless the member who sees it does so. Files are
@@ -228,7 +228,7 @@ Changes to `POST /api/projects`:
 
 | `action` | Fields | Where |
 | --- | --- | --- |
-| `create` | `uuid`, `project`, `title`, `kind`, `description`, and optionally `groupTitle` | both |
+| `create` | `uuid`, `project`, `title`, `kind`, `description`, and optionally `groupTitle`, `parentId`, `parts` and, in a team project, `visibleTo: "me"` | both |
 | `edit` | `uuid`, `before`, `changes`; a field whose value moved on comes back in `conflicts` with status 409 | both |
 | `map` | `team`, `project`, `parts`, `before` as below; answers `{ id }` | team only |
 | `decide` | `team`, `accept?`, `reject?`, `reopen?` as in `POST /api/proposals/decide`; answers `{ stale: string[] }` | team only |

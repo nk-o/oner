@@ -6,13 +6,13 @@ import { isDocument, kinds } from '../project-model.mjs';
 import { AgentLogo, AgentMenu, agentNames, Jobs, useAgent } from './agent';
 import { CommentBox } from './card';
 import { Act, Chip, Destination, letterOf, Options } from './choose';
-import { atEnd, overlaid, sending, single, Tip, useHeight } from './controls';
+import { atEnd, leave, overlaid, sending, single, stillMine, Tip, useHeight, type Marks } from './controls';
 import { paper, useDesk } from './desk';
 import { useDraft } from './forms';
 import { useFields } from './fields';
 import { Glyph } from './glyphs';
 import { cap, kept as keep, opened, place, recordKey, useProjects, type RecordItem } from './model';
-import { Kind, ProjectPicker } from './rows';
+import { Kind, Private, ProjectPicker } from './rows';
 import { usePanel } from './store';
 import { useView } from './view';
 
@@ -44,13 +44,15 @@ function Bulk({list}: {list: RecordItem[]}) {
 
 type Kept = [string, (next: string) => void];
 // One input for both ways to add: the person's agent files what they type, or they pick the kind and the project here.
-function Composer({agency, written, start, to: [to, setTo], mode: [mode, setMode]}: {agency: ReturnType<typeof useAgent>; written: RefObject<ReturnType<typeof useDraft>>; start: ReactNode; to: Kept; mode: Kept}) {
+function Composer({agency, written, marked, start, to: [to, setTo], mode: [mode, setMode]}: {agency: ReturnType<typeof useAgent>; written: RefObject<ReturnType<typeof useDraft>>; marked: RefObject<Marks>; start: ReactNode; to: Kept; mode: Kept}) {
   const {projectFor, workspace, address, drafts, part} = useProjects();
   const {create, hold, addNotes, named, unprefixed, home, writable} = useDesk();
   const {draft, store, recovery} = written.current;
   const input = useRef<HTMLTextAreaElement>(null);
   const text = draft?.values.text ?? '', values = draft?.values ?? {};
-  const agent = values.destination !== 'note' && agency.name && agentNames[agency.name];
+  // Words that were private when they were sent stay with the person, who sees where they go.
+  const mine = values.visibleTo === 'me';
+  const agent = values.destination !== 'note' && !mine && agency.name && agentNames[agency.name];
   const picked = values.mode ?? mode;
   const {only} = useView(), shown = !opened && !text && !picked && kinds.includes(only) ? only : '';
   const kind = kinds.includes(picked) ? picked : shown || (place.tab === 'documents' ? 'document' : 'task');
@@ -86,6 +88,7 @@ function Composer({agency, written, start, to: [to, setTo], mode: [mode, setMode
   }
   async function submit() {
     if (!text.trim()) return;
+    leave(marked.current, text, mine);
     if (agent) { agency.send(text.trim()); return store(null); }
     if (note) {
       store(null);
@@ -104,7 +107,7 @@ function Composer({agency, written, start, to: [to, setTo], mode: [mode, setMode
     store(null);
     setMode('');
     if (!await hold(address(undefined, 'composer'), kept, () =>
-      create({uuid: values.uuid, title, description: lines.join('\n').trim(), project: target.id, kind, parts: on && [on.id], next: destination === 'next'}, undone))) giveBack(kept);
+      create({uuid: values.uuid, title, description: lines.join('\n').trim(), project: target.id, kind, parts: on && [on.id], next: destination === 'next', visibleTo: mine ? 'me' : undefined}, undone))) giveBack(kept);
   }
   return <>{recovery}
     {text && unplaced && <small className="o-ask" id="choose-project">Choose a project for this {kind}</small>}
@@ -117,11 +120,16 @@ function Composer({agency, written, start, to: [to, setTo], mode: [mode, setMode
         </Options>}
       <textarea ref={input} name="text" rows={1} aria-label={agent ? 'Tell ' + agent + ' what needs doing' : 'New record'}
         placeholder={agent ? 'Tell ' + agent + ' what needs doing…' : note ? 'Write yourself a note…' : 'Add ' + (kind === 'idea' ? 'an ' : 'a ') + kind + '…'} value={text}
-        aria-describedby={text && unplaced ? 'choose-project' : undefined} onFocus={atEnd} onChange={event => edit({...(shown && {mode: shown}), text: event.target.value})}
+        aria-describedby={text && unplaced ? 'choose-project' : undefined} onFocus={atEnd} onChange={event => {
+          leave(marked.current, text, mine);
+          const still = stillMine(marked.current, event, mine);
+          edit({...(shown && {mode: shown}), ...(still !== mine && {visibleTo: still ? 'me' : ''}), text: event.target.value});
+        }}
         onKeyDown={event => {
           if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) { event.preventDefault(); void submit(); }
           if (event.key === 'Escape') event.currentTarget.blur();
         }}/>
+      {mine && !note && <Private/>}
       {!agent && !note && <ProjectPicker value={target?.id ?? ''} onChange={projectId => edit({projectId, version: workspace(projectFor(projectId)?.scope)?.version ?? ''})}/>}
       {agent && on && <span className="s-destination">{on.name}</span>}
       {!agent && <Destination creating={isDocument(kind) ? 'Documents' : 'Backlog'} part={on?.name} value={destination} onChange={destination => { setTo(destination); edit({destination}); }}/>}
@@ -175,15 +183,17 @@ export function Dock({toast}: {toast: boolean}) {
   useEffect(look, [page]);
   // Where new words go, and a kind chosen before the first of them, outlive it too.
   const to = useState('backlog'), mode = useState('');
+  // What the input held, also before an agent was picked for the words in it now.
+  const marked = useRef<Marks>(new Map());
   // The input belongs to an open record; the actions for picked rows come back once it closes.
   const picked = chosen.size && !opened ? items.filter(i => chosen.has(recordKey(i)) && canEdit(i)) : [];
-  // A preference changed in another tab must not redirect a private note to an agent.
-  const note = draft.draft?.values.destination === 'note' && draft.draft;
-  const start = about ? <Turn adding={adding} turn={turn} agent={note ? undefined : agency.name}/> :
-    <AgentMenu agency={note ? {...agency, name: undefined, choose: name => {
-      if (name) draft.store({values: {...note.values, destination: 'backlog'}});
+  // A preference, also one changed in another tab, must not redirect a note or private words to an agent. Only a pick made for them does.
+  const own = (draft.draft?.values.destination === 'note' || draft.draft?.values.visibleTo === 'me') && draft.draft;
+  const start = about ? <Turn adding={adding} turn={turn} agent={own ? undefined : agency.name}/> :
+    <AgentMenu agency={own ? {...agency, name: undefined, choose: name => {
+      if (name) draft.store({values: {...own.values, destination: 'backlog', visibleTo: ''}});
       agency.choose(name);
     }} : agency}/>;
   return <div ref={box} className="o-dock">{toast && <Toast/>}<div ref={line}>{!picked.length && <Jobs agency={agency}/>}
-    <div className="o-line">{picked.length ? <Bulk list={picked}/> : adding ? <Composer agency={agency} written={written} start={start} to={to} mode={mode}/> : <CommentBox key={page} item={about} start={start}/>}</div></div></div>;
+    <div className="o-line">{picked.length ? <Bulk list={picked}/> : adding ? <Composer agency={agency} written={written} marked={marked} start={start} to={to} mode={mode}/> : <CommentBox key={page} item={about} start={start}/>}</div></div></div>;
 }

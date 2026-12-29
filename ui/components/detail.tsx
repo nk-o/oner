@@ -3,14 +3,14 @@ import { Status } from './status';
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { closed, contentLink, isDocument, mediaPath } from '../project-model.mjs';
 import { ShareToChat } from './chat-task';
-import { Tip } from './controls';
+import { leave, stillMine, Tip, type Marks } from './controls';
 import { Description } from './editor';
 import { useDesk } from './desk';
 import { DraftCopy, Edit } from './forms';
 import { Glyph } from './glyphs';
 import { agents, clean, Context, placePath, recordPath, useProjects, type Project, type RecordItem } from './model';
 import { CommentFace, CommentTime, scroller } from './overview';
-import { External, ItemRow } from './rows';
+import { External, ItemRow, Private } from './rows';
 import { loadMarkdown, markdownModule } from './store';
 import { desktop } from './settings-desktop';
 
@@ -74,39 +74,48 @@ export function Comment({comment, item, joined}: {comment: RecordItem['comments'
   </section>;
 }
 
+type Sent = {uuid:string; title:string; visibleTo:RecordItem['visibleTo']};
 function AddSubtask({item}: {item: RecordItem}) {
   const {put,hold,show} = useDesk();
   const {address,drafts,workspace} = useProjects();
   // A title that was begun waits on its record.
   const begun = address(item,'subtask');
-  const [title,setTitle] = useState<string>(() => drafts.read(begun)?.values.text ?? '');
+  // Words typed where only this person sees them stay private, also once the record is shown to everyone.
+  const [{title,hidden},write] = useState<{title:string; hidden:boolean}>(() => {
+    const {text = '',visibleTo = item.visibleTo} = drafts.read(begun)?.values ?? {};
+    return {title:text,hidden:!!text && !!visibleTo};
+  });
+  const marked = useRef<Marks>(new Map());
   const [open,setOpen] = useState(!!title);
   const [error,setError] = useState('');
   // Titles that were not saved: the field offers them again one by one, each under the id it was sent with.
-  const [lost,setLost] = useState<{uuid:string; title:string}[]>([]);
+  const [lost,setLost] = useState<Sent[]>([]);
+  const same = lost.find(l => l.title === title.trim());
+  const visibleTo = item.visibleTo ?? (hidden ? 'me' : same?.visibleTo);
   const form = useRef<HTMLFormElement>(null);
   // Once the record is closed, the words wait in the input at the bottom.
   const key = address(undefined,'composer');
-  const words = ({uuid,title}: {uuid:string; title:string}) => ({text:title,uuid,mode:'task',projectId:item.project,version:workspace(item.scope)?.version ?? ''});
-  const keep = (sent: {uuid:string; title:string}) => { try { drafts.saveCopy(key,sent.uuid,{values:{...words(sent),tried:'1'}}); } catch {} };
+  const words = ({uuid,title,visibleTo}: Sent) => ({text:title,uuid,mode:'task',projectId:item.project,version:workspace(item.scope)?.version ?? '',visibleTo:visibleTo ?? ''});
+  const keep = (sent: Sent) => { try { drafts.saveCopy(key,sent.uuid,{values:{...words(sent),tried:'1'}}); } catch {} };
   const left = useRef(() => {});
   left.current = () => lost.forEach(keep);
   useEffect(() => () => left.current(),[]);
-  useEffect(() => { try { drafts.save(begun,title && !lost.some(l => l.title === title) ? {values:{text:title}} : null); } catch {} },[title,lost]);
+  useEffect(() => { try { drafts.save(begun,title && !lost.some(l => l.title === title) ? {values:{text:title,...(visibleTo && {visibleTo})}} : null); } catch {} },[title,lost,visibleTo]);
   if (!open) return <button type="button" className="add-subtask" disabled={!item.id} onClick={() => setOpen(true)}>
     <Plus size={18}/>Add a subtask</button>;
   return <form ref={form} className="subtask-form" onSubmit={async event => {
     event.preventDefault();
     if (!title.trim()) return;
-    const sent = lost.find(l => l.title === title.trim()) ?? {uuid:crypto.randomUUID(),title:title.trim()};
-    const rest = lost.filter(l => l !== sent);
+    const sent = {uuid:same?.uuid ?? crypto.randomUUID(),title:title.trim(),visibleTo};
+    const rest = lost.filter(l => l !== same);
     setLost(rest);
-    setTitle(rest[0]?.title ?? '');
+    leave(marked.current,title,!!visibleTo);
+    write({title:rest[0]?.title ?? '',hidden:!!rest[0]?.visibleTo});
     try { await hold(key,words(sent),() => put({...sent,project:item.project,kind:'task',parentId:item.id})); }
     catch (problem) {
       const {message} = problem as Error;
       setLost(list => [...list,sent]);
-      setTitle(typed => typed || sent.title);
+      write(typed => typed.title ? typed : {title:sent.title,hidden:!!sent.visibleTo});
       setError(message);
       if (form.current) return;
       keep(sent);
@@ -115,7 +124,13 @@ function AddSubtask({item}: {item: RecordItem}) {
   }}>
     <Status value="To do"/>
     <input autoFocus={!title} aria-label="New subtask" placeholder="Subtask title, Enter to add another" value={title}
-      onChange={event => setTitle(event.target.value)} onKeyDown={event => { if (event.key === 'Escape') { setOpen(false); setTitle(''); setLost([]); } }}/>
+      onChange={event => {
+        // While it is typed, a title can match a refused one it only starts with.
+        const mine = !!item.visibleTo || hidden;
+        leave(marked.current,title,!!visibleTo);
+        write({title:event.target.value,hidden:stillMine(marked.current,event,mine)});
+      }} onKeyDown={event => { if (event.key === 'Escape') { setOpen(false); write({title:'',hidden:false}); setLost([]); } }}/>
+    {visibleTo && <Private/>}
     <button type="submit" className="primary" disabled={!title.trim()}>Add</button>
     {!!lost.length && <p role="alert">{lost.map(l => '“' + l.title + '”').join(', ')} {lost.length > 1 ? 'were' : 'was'} not saved. {error}</p>}
   </form>;

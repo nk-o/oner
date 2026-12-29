@@ -212,7 +212,7 @@ export async function cloudWrite(body) {
   try {
     if (body.action === 'create') {
       await api('POST', '/api/records', { body: { operation: body.uuid, project, title: body.title, description: body.description ?? '', kind: body.kind, parts: body.parts,
-        ...(present(body.parentId) && { parentId: body.parentId }), ...(present(body.groupTitle) && { groupTitle: body.groupTitle }) } });
+        ...(present(body.parentId) && { parentId: body.parentId }), ...(present(body.groupTitle) && { groupTitle: body.groupTitle }), ...(body.visibleTo === 'me' && { visibleTo: 'me' }) } });
       return { uuid: body.uuid };
     }
     if (body.action === 'comment') {

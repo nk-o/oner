@@ -249,7 +249,7 @@ function api(method, url, body, bytes, type, headers, origin) {
     if (kept && kept.createdBy !== me.name) return refuse(409, 'conflict', 'This operation id belongs to another change');
     if (kept && kept.project !== body.project) return refuse(404, 'not_found', 'This record is in another project now');
     if (kept && !state.edited.has(kept.uuid) && ['project', 'title', 'kind'].some((k) => kept[k] !== body[k])) return refuse(409, 'conflict', 'This operation id belongs to another record');
-    state.records[body.operation] ??= { uuid: body.operation, id: `ONER-${++state.seq}`, project: body.project, kind: body.kind, title: body.title, createdBy: me.name, groupTitle: body.groupTitle ?? null, place: null, description: body.description ?? '', status: 'To do', bucket: 'work', comments: [], assignee: null, agentActivity: false, archivedAt: null, updatedAt: new Date().toISOString() };
+    state.records[body.operation] ??= { uuid: body.operation, id: `ONER-${++state.seq}`, project: body.project, kind: body.kind, title: body.title, createdBy: me.name, groupTitle: body.groupTitle ?? null, visibleTo: body.visibleTo ?? null, place: null, description: body.description ?? '', status: 'To do', bucket: 'work', comments: [], assignee: null, agentActivity: false, archivedAt: null, updatedAt: new Date().toISOString() };
     return { body: state.records[body.operation] };
   }
   if ((m = /^\/api\/records\/([^/]+)\/attachments$/.exec(path))) {
