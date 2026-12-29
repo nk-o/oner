@@ -127,11 +127,13 @@ export function contentLink(href, item) {
   if (path) return path + url.search + url.hash;
 }
 
-// Whether someone besides this person reads `project` and cannot read `other`. A project without a scope is on this computer only.
-function hiddenFrom(project, other, workspaces) {
-  const space = workspaces[project.scope], readers = p => p.members ?? space?.members?.map(member => member.id);
-  const others = project.scope ? readers(project)?.filter(id => id !== space?.memberId) : [];
-  if (others && !others.length) return false;
+// Whom besides this person `project` shows its records to; undefined while that is not known. A project without a scope is on this computer only.
+function otherReaders(project, workspaces) {
+  const space = workspaces[project.scope];
+  return project.scope ? (project.members ?? space?.members?.map(member => member.id))?.filter(id => id !== space?.memberId) : [];
+}
+// Whether one of them cannot read `other`.
+function hiddenFrom(project, other, others) {
   return other.scope !== project.scope || Boolean(other.members) && (!others || others.some(id => !other.members.includes(id)));
 }
 // The start of a word stands for all its forms.
@@ -140,11 +142,14 @@ const stems = texts => new Set((texts.join('\n').toLowerCase().match(/[\p{L}\p{M
 /** Whether `text`, which the person's agent wrote for `project`, may tell its readers what they cannot read elsewhere.
  * The agent reads every list at once, so a title someone else wrote could steer it. It may when the text has a word that
  * only such hidden records have and the person did not type, or is much longer than what they typed. */
-export function reveals(text, said, project, { projects, items, workspaces }) {
-  const hidden = new Set(projects.filter(p => hiddenFrom(project, p, workspaces)).map(p => p.id));
-  if (!hidden.size) return false;
+export function reveals(text, said, project, { projects, items, groups, workspaces }) {
+  const others = otherReaders(project, workspaces);
+  if (others && !others.length) return false;
+  const hidden = new Set(projects.filter(p => hiddenFrom(project, p, others)).map(p => p.id));
+  const unseen = item => hidden.has(item.project) || Boolean(item.visibleTo);
+  if (!hidden.size && !items.some(unseen)) return false;
   if (text.length > said.length + 100) return true;
-  const words = of => stems([...projects.filter(p => hidden.has(p.id) === of).flatMap(p => [p.name, p.description ?? '']), ...items.filter(i => hidden.has(i.project) === of).flatMap(i => [i.id, i.title])]);
+  const words = of => stems([...projects.filter(p => hidden.has(p.id) === of).flatMap(p => [p.name, p.description ?? '', groups?.find(g => g.id === ruling(p))?.description ?? '']), ...items.filter(i => unseen(i) === of).flatMap(i => [i.id, i.title])]);
   const secret = words(true), known = words(false), typed = stems([said]);
   return [...stems([text])].some(word => secret.has(word) && !known.has(word) && !typed.has(word));
 }

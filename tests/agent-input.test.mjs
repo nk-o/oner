@@ -98,9 +98,10 @@ test('an agent that cannot answer says why, and leaving the page stops it', asyn
 test('words are held back only from readers who cannot see where they come from', () => {
   const other = 'b'.repeat(64);
   const lists = {
-    projects: [{ id: 'mine', name: 'Personal' }, { id: 'open', name: 'Garden', scope, members: null }, { id: 'solo', name: 'Diary', scope, members: ['me'] },
+    groups: [{ id: 'home', description: 'Until the divorce' }],
+    projects: [{ id: 'mine', name: 'Personal', group: 'home' }, { id: 'open', name: 'Garden', scope, members: null }, { id: 'solo', name: 'Diary', scope, members: ['me'] },
       { id: 'pair', name: 'Pair work', scope, members: ['me', 'ann'] }, { id: 'client', name: 'Client', scope: other, members: null }],
-    items: [record('a', 'mine', 'Order insulin'), record('b', 'solo', 'Ответить хирургу', { id: 'WREN-42' }), record('c', 'pair', 'Hire Montgomery'), record('d', 'open', 'Repair the greenhouse'), record('e', 'client', 'Order the greenhouse')],
+    items: [record('a', 'mine', 'Order insulin'), record('b', 'solo', 'Ответить хирургу', { id: 'WREN-42' }), record('c', 'pair', 'Hire Montgomery'), record('d', 'open', 'Repair the greenhouse'), record('f', 'open', 'Ask about Lisbon', { visibleTo: 'me' }), record('g', 'mine', 'Fly to Lisbon'), record('e', 'client', 'Order the greenhouse')],
     workspaces: { [scope]: { memberId: 'me' }, [other]: { memberId: 'me-there' } },
   };
   const held = (text, project, said = 'the glass is broken') => reveals(text, said, lists.projects.find(p => p.id === project), lists);
@@ -109,6 +110,9 @@ test('words are held back only from readers who cannot see where they come from'
   assert.equal(held('Written to хирурга', 'open'), true);
   assert.equal(held('Ask Montgomery', 'open'), true);
   assert.equal(held('See wren', 'open'), true);
+  // A record only this person sees is no more known to the project's readers than one elsewhere.
+  assert.equal(held('Glass from Lisbon', 'open'), true);
+  assert.equal(held('Glass after the divorce', 'open'), true);
   // The person typed it, or everyone who reads the project knows it already.
   assert.equal(held('Order insulin', 'open', 'we must order insulin'), false);
   assert.equal(held('Ask Montgomery', 'pair'), false);
@@ -251,7 +255,7 @@ test('a team task cannot make the agent hand personal records to the team unseen
   page.setDefaultTimeout(5000);
   const crew = `team:${scope}:p-crew`, sent = [];
   const later = [];
-  let plans, refuse = false;
+  let plans, refuse = false, readers = null;
   await page.route('**/api/projects*', async route => {
     if (route.request().method() === 'POST') {
       sent.push(route.request().postDataJSON());
@@ -260,7 +264,7 @@ test('a team task cannot make the agent hand personal records to the team unseen
     if (route.request().url().includes('images')) return route.fallback();
     const reply = await (await route.fetch()).json();
     if (!reply.projects) return route.fulfill({ status: 404, json: reply });
-    return route.fulfill({ json: { ...reply, agents: ['claude'], cloud: 'signed_in', projects: [...reply.projects, { id: crew, name: 'Crew', scope, shared: true, members: null }],
+    return route.fulfill({ json: { ...reply, agents: ['claude'], cloud: 'signed_in', projects: [...reply.projects, { id: crew, name: 'Crew', scope, shared: true, members: readers }],
       items: [...reply.items, ...later, record('c-1', crew, 'Mend the gate', { scope, shared: true, comments: [], description: '' })],
       workspaces: { [scope]: { name: 'Studio', version: 'ann', people: [], writer: 'Ann', avatars: {}, memberId: 'me', members: [{ id: 'me', name: 'Me' }, { id: 'ann', name: 'Ann' }] } } } });
   });
@@ -348,12 +352,39 @@ test('a team task cannot make the agent hand personal records to the team unseen
   await page.locator('.o-job', { hasText: 'Save this to Crew?' }).waitFor();
   assert.deepEqual(sent, []);
   await close();
+
+  // Words go into a record only this person sees without a question, unless it was shown to everyone meanwhile.
+  const fresh = () => Promise.all([page.waitForResponse(response => response.url().endsWith('/api/projects') && response.request().method() === 'GET'), page.evaluate(() => dispatchEvent(new Event('focus')))]).then(() => page.waitForTimeout(200));
+  const mine = record('c-2', crew, 'Gate budget', { scope, shared: true, comments: [], description: '', visibleTo: 'me' });
+  later.push(mine);
+  await fresh();
+  await page.unroute('**/api/agent');
+  await page.route('**/api/agent', route => route.fulfill({ json: { plans } }));
+  await send('the gate again', { do: 'add', record: { uuid: 'c-2', scope }, description: 'Order insulin' });
+  await page.locator('.o-job', { hasText: 'Crew work.' }).waitFor();
+  assert.equal(sent[0].text, 'Order insulin');
+  await close();
+  await page.unroute('**/api/agent');
+  await page.route('**/api/agent', async route => { mine.visibleTo = null; await fresh(); return route.fulfill({ json: { plans } }); });
+  await send('the gate again', { do: 'add', record: { uuid: 'c-2', scope }, description: 'Order insulin' });
+  await page.locator('.o-job', { hasText: 'Save this to Gate budget?' }).waitFor();
+  assert.deepEqual(sent, []);
+  await close();
+  // The same for a whole project.
+  readers = ['me'];
+  await fresh();
+  await page.unroute('**/api/agent');
+  await page.route('**/api/agent', async route => { readers = null; await fresh(); return route.fulfill({ json: { plans } }); });
+  await send('the gate again', { do: 'file', project: crew, title: 'Order insulin' });
+  await page.locator('.o-job', { hasText: 'Save this to Crew?' }).waitFor();
+  assert.deepEqual(sent, []);
+  await close();
   await page.unroute('**/api/agent');
   await page.route('**/api/agent', route => route.fulfill({ json: { plans } }));
 
   // A question from the agent that the person settles with a team project is checked too.
   await send('the gate again', { do: 'ask', title: 'Order insulin', question: 'Where?', choices: [{ label: 'The crew', project: crew }] });
-  await page.getByRole('button', { name: 'The crew' }).click();
+  await page.getByRole('button', { name: 'The crew Crew' }).click();
   await page.locator('.o-job', { hasText: 'Save this to Crew?' }).waitFor();
   assert.deepEqual(sent, []);
   await close();
