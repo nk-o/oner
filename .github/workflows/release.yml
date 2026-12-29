@@ -7,15 +7,57 @@ on:
     tags: ['v*']
 
 permissions:
-  actions: read
-  contents: write
+  contents: read
 
 jobs:
+  # A release is a commit of main that has passed CI. The tag often comes seconds after the merge, so this waits for CI.
+  commit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      actions: read
+      contents: read
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      # Apps look for update files named after the tag, and the files take their version from package.json.
+      - name: The tag is the version in package.json
+        run: |
+          version="v$(jq -r .version package.json)"
+          if [ "$GITHUB_REF_NAME" != "$version" ]; then echo "::error::The tag is $GITHUB_REF_NAME, but package.json says $version."; exit 1; fi
+      - name: The commit is in main
+        run: |
+          if ! git merge-base --is-ancestor "$GITHUB_SHA" origin/main; then echo "::error::$GITHUB_SHA is not in main."; exit 1; fi
+      # Checked before anything is built, since apps refuse updates that come without a signature.
+      - name: The update signing key is set
+        env:
+          HAS_KEY: ${{ secrets.UPDATE_SIGNING_KEY != '' }}
+        run: |
+          if [ "$HAS_KEY" != true ]; then echo "::error::Add the UPDATE_SIGNING_KEY secret before releasing."; exit 1; fi
+      - name: CI has passed on main
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          commit=$(git rev-parse HEAD)
+          while true; do
+            result=$(gh run list --repo "$GITHUB_REPOSITORY" --workflow ci.yml --branch main --event push --commit "$commit" --limit 1 --json conclusion --jq '.[0].conclusion // ""') || result=
+            case $result in
+              success) exit 0 ;;
+              '') sleep 10 ;;
+              *) echo "::error::CI ended with $result. Run it again for this commit, then this job."; exit 1 ;;
+            esac
+          done
+
   interface:
+    needs: commit
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
       - uses: pnpm/setup@v3
         with:
           node-version-file: .nvmrc
@@ -26,28 +68,9 @@ jobs:
           git diff --exit-code
       - name: App tests
         run: node --test 'tests/*.test.mjs'
-      # Apps look for update files named after the tag, and the files take their version from package.json.
-      - name: The tag is the version in package.json
-        run: |
-          version="v$(node -p 'require("./package.json").version')"
-          if [ "$GITHUB_REF_NAME" != "$version" ]; then echo "::error::The tag is $GITHUB_REF_NAME, but package.json says $version."; exit 1; fi
-      # Checked before the release exists, since apps refuse updates that come without a signature.
-      - name: The update signing key is set
-        env:
-          UPDATE_SIGNING_KEY: ${{ secrets.UPDATE_SIGNING_KEY }}
-        run: |
-          if [ -z "$UPDATE_SIGNING_KEY" ]; then echo "::error::Add the UPDATE_SIGNING_KEY secret before releasing."; exit 1; fi
-      - name: Publish the interface
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          mkdir release
-          for file in index.html app.js app.css markdown.js geist.woff2 Geist-OFL.txt; do cp "ui/$file" "release/ui-$file"; done
-          (cd release && sha256sum ui-* > ui-SHA256SUMS)
-          gh release create "$GITHUB_REF_NAME" --verify-tag --title "Oner $GITHUB_REF_NAME" --generate-notes release/*
 
-  # Builds beside the interface job, and signs the updates and uploads only after that job has passed.
   desktop:
+    needs: commit
     strategy:
       # One failed platform leaves the others in the release.
       fail-fast: false
@@ -63,6 +86,8 @@ jobs:
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
       - uses: pnpm/setup@v3
         with:
           node-version-file: .nvmrc
@@ -75,11 +100,11 @@ jobs:
       - name: Build
         shell: bash
         env:
-          CSC_LINK: ${{ secrets.MAC_CERTIFICATE }}
-          CSC_KEY_PASSWORD: ${{ secrets.MAC_CERTIFICATE_PASSWORD }}
-          APPLE_ID: ${{ secrets.APPLE_ID }}
-          APPLE_APP_SPECIFIC_PASSWORD: ${{ secrets.APPLE_APP_SPECIFIC_PASSWORD }}
-          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+          CSC_LINK: ${{ runner.os == 'macOS' && secrets.MAC_CERTIFICATE || '' }}
+          CSC_KEY_PASSWORD: ${{ runner.os == 'macOS' && secrets.MAC_CERTIFICATE_PASSWORD || '' }}
+          APPLE_ID: ${{ runner.os == 'macOS' && secrets.APPLE_ID || '' }}
+          APPLE_APP_SPECIFIC_PASSWORD: ${{ runner.os == 'macOS' && secrets.APPLE_APP_SPECIFIC_PASSWORD || '' }}
+          APPLE_TEAM_ID: ${{ runner.os == 'macOS' && secrets.APPLE_TEAM_ID || '' }}
         run: |
           for name in CSC_LINK CSC_KEY_PASSWORD APPLE_ID APPLE_APP_SPECIFIC_PASSWORD APPLE_TEAM_ID; do
             [ -n "${!name}" ] || unset "$name"
@@ -98,20 +123,35 @@ jobs:
           if [ "$RUNNER_OS" = macOS ] && [ -n "${CSC_LINK:-}" ]; then
             for app in dist/mac*/Oner.app; do spctl --assess --type execute -vv "$app"; done
           fi
-      # Asked about this run, since a release of this tag may be left from an earlier one.
-      - name: The interface job has passed
-        shell: bash
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          while true; do
-            result=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/jobs" --jq '.jobs[] | select(.name == "interface") | .conclusion // ""') || result=
-            case $result in
-              success) exit 0 ;;
-              '') sleep 5 ;;
-              *) echo "::error::The interface job ended with $result."; exit 1 ;;
-            esac
-          done
+      - uses: actions/upload-artifact@v7
+        with:
+          name: desktop-${{ strategy.job-index }}
+          path: |
+            dist/*.dmg
+            dist/*.zip
+            dist/*.AppImage
+            dist/*.tar.gz
+          if-no-files-found: error
+          compression-level: 0
+
+  # The only job with the update key and with the right to publish, so it installs no packages.
+  publish:
+    needs: [commit, interface, desktop]
+    # One failed platform leaves the others in the release. Run again, it adds what is missing.
+    if: ${{ !cancelled() && needs.commit.result == 'success' && needs.interface.result == 'success' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: desktop-*
+          path: dist
+          merge-multiple: true
       # Installed apps take an update only with a signature from this key that matches desktop/updates.mjs. The
       # `.v2.sig` one names the file, and with it the version. Apps up to 0.17.0 read the `.sig` one, which does not.
       - name: Sign the updates
@@ -140,10 +180,24 @@ jobs:
                 process.exit(1);
               }" "$file"
           done
-      - name: Upload
-        shell: bash
+      - name: Publish
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           shopt -s nullglob
-          gh release upload "$GITHUB_REF_NAME" dist/*.dmg dist/*.zip dist/*.AppImage dist/*.tar.gz dist/*.sig
+          mkdir release
+          for file in index.html app.js app.css markdown.js geist.woff2 Geist-OFL.txt; do cp "ui/$file" "release/ui-$file"; done
+          (cd release && sha256sum ui-* > ui-SHA256SUMS)
+          files=(release/* dist/*.dmg dist/*.zip dist/*.AppImage dist/*.tar.gz dist/*.sig)
+          if [ "$(gh api "repos/$GITHUB_REPOSITORY/commits/$GITHUB_REF_NAME" --jq .sha)" != "$(git rev-parse HEAD)" ]; then
+            echo "::error::$GITHUB_REF_NAME points to another commit now."; exit 1
+          fi
+          if ! there=$(gh release view "$GITHUB_REF_NAME" --json assets --jq '.assets[] | select(.state == "uploaded").name' 2>/dev/null); then
+            gh release create "$GITHUB_REF_NAME" --verify-tag --title "Oner $GITHUB_REF_NAME" --generate-notes "${files[@]}"
+            exit
+          fi
+          for file in "${files[@]}"; do
+            grep -qxF "$(basename "$file")" <<< "$there" || gh release upload "$GITHUB_REF_NAME" "$file" --clobber
+          done
+          # A first run that was cut off leaves a draft.
+          if [ "$(gh release view "$GITHUB_REF_NAME" --json isDraft --jq .isDraft)" = true ]; then gh release edit "$GITHUB_REF_NAME" --draft=false; fi
