@@ -249,7 +249,7 @@ export function Description({item,value,onChange,ready,busy}: {busy?:boolean; it
     };
     if (!upload.file.size || upload.file.size > 50 * 1024 * 1024) {
       upload.error = upload.file.size ? 'File exceeds 50 MiB.' : 'The file is empty.';
-    } else void proven().then(() => { if (request === upload.request) request.send(upload.file); },
+    } else void proven().then(() => { if (uploads.current.has(upload) && request === upload.request) request.send(upload.file); },
       () => { upload.error = 'Reconnect to Oner and retry.'; refresh(); });
     refresh();
   }

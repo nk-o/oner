@@ -25,7 +25,7 @@ export const onCloud = () => !!state.data && !state.data.cloudUrl;
 export type Refusal = Error & {status?: number; reason?: string; conflicts?: Values};
 
 export async function post(path: string, body: object, signal?: AbortSignal) {
-  const send = () => proven().then(() => fetch(path, {
+  const send = () => proven(signal).then(() => fetch(path, {
     method: 'POST', signal, headers: { ...headers, 'Content-Type': 'application/json', 'X-Token': token.content },
     body: JSON.stringify(body),
   }));
@@ -172,7 +172,7 @@ async function update() {
   void readText(id);
   if (tells(place) && !opened) void readTalk();
   try {
-    const response = await (early ? fetch : readServer)(url, {headers: {...headers, ...(answered?.data === saved && answered && {'If-None-Match': answered.tag})}});
+    const response = await readServer(url, {headers: {...headers, ...(answered?.data === saved && answered && {'If-None-Match': answered.tag})}});
     if (!response.ok && response.status !== 304) throw Object.assign(new Error('Could not load projects.'), {status: response.status});
     const result: Snapshot | undefined = response.status === 304 ? undefined : await response.json();
     if (request !== id || pendingChanges.length) return;

@@ -117,8 +117,8 @@ const claim = ({ port, pid }, nonce) => `server:${port}.${pid}.${nonce}`;
 export const proof = (server, nonce) => sign(claim(server, nonce));
 export const proves = (server, nonce, value) => signed(claim(server, nonce), value);
 
-// An open page outlives the server, and whatever listens on the port next answers it. The page comes
-// with a key of its own, the same after a restart on this port, and asks for a proof made with it.
+// A page comes with a key of its own, the same after a restart on this port, and asks for a proof made
+// with it, so it knows its server.
 export const pageKey = port => sign(`page:${port}`);
 export const pageProof = (port, nonce) => createHmac('sha256', pageKey(port)).update(nonce).digest('hex');
 
