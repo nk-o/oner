@@ -88,13 +88,14 @@ export async function moveProject(body) {
       const response = await fileRequest('POST', `${path}/logo?name=logo.png`, { headers: { ...onlyMine, 'content-type': 'image/png' }, body: logo });
       if (!response.ok) throw new CloudRefusal((await response.json().catch(() => null))?.error?.message ?? 'Oner Cloud refused the logo.', { status: response.status });
     }
-    // Once a move has finished, the sections there are the person's to arrange, and new ones follow them.
-    const kept = movedTo(project.id) === teamId(cloud.id) ? cloud.sections ?? [] : [];
-    const sections = [...new Set([...kept, ...project.sections.map(sectionName)])];
     // A move that stopped before may have left sections there that are gone here since. Each document
-    // then names its own again, also an archived one.
-    const renamed = Object.fromEntries((cloud.sections ?? []).filter(name => !sections.includes(name)).map(name => [name, null]));
-    if (cloud.sections) await write('PATCH', `${path}/sections`, { sections, renamed });
+    // then names its own again, also an archived one. After a finished move the person arranges the
+    // sections there, and a document that comes later brings its own.
+    if (cloud.sections && movedTo(project.id) !== teamId(cloud.id)) {
+      const sections = [...new Set(project.sections.map(sectionName))];
+      const renamed = Object.fromEntries(cloud.sections.filter(name => !sections.includes(name)).map(name => [name, null]));
+      await write('PATCH', `${path}/sections`, { sections, renamed });
+    }
     // Agent activity is a log of local runs; Oner Cloud has no field to mark it, so it stays here.
     const records = local.items.filter(item => item.project === project.id && !item.agentActivity)
       .sort((a, b) => (Date.parse(a.createdAt) || 0) - (Date.parse(b.createdAt) || 0));
