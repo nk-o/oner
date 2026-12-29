@@ -46,7 +46,7 @@ export function Cloud({forChats = false}: {forChats?: boolean}) {
     </p>}
     {state && <div className="actions">
       {state.status === 'signed_in' ? <button className="o-chip" id="cloud-sign-out" disabled={busy} onClick={() => act({ action: 'logout' })}>Sign out</button> : signIn}
-      {link}
+      {state.status === 'signed_in' ? <a href={state.address + '/account'} target="_blank" rel="noopener">Manage sign-ins</a> : link}
     </div>}
     {error}
   </>;
