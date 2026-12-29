@@ -8,7 +8,7 @@ const key = secret && !secret.startsWith('__') ? crypto.subtle.importKey('raw', 
 export async function proven(signal?: AbortSignal | null) {
   if (!key) return;
   const nonce = crypto.randomUUID();
-  const {proof} = await (await fetch('/api/proof?nonce=' + nonce, {signal})).json();
+  const {proof} = await (await fetch('/api/proof?nonce=' + nonce, {signal: signal ?? AbortSignal.timeout(20_000)})).json();
   const own = new Uint8Array(await crypto.subtle.sign('HMAC', await key, bytes(nonce)));
   if (proof !== [...own].map(byte => byte.toString(16).padStart(2, '0')).join('')) throw new Error('Oner isn’t answering. Check that it is running.');
 }
