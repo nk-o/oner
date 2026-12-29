@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { execFileSync, spawn, spawnSync } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { test } from 'node:test';
@@ -152,6 +152,19 @@ test('agents attach a file from disk to a cloud record and read it back', async 
   f.cli('create', { project: 'personal', operation: uuid, title: 'Mine' });
   const mine = f.cli('attach', { project: 'personal', uuid, operation, path: 'shot.gif' });
   assert.deepEqual(readFileSync(f.cli('file', { project: 'personal', file: mine.url }).path), gif);
+
+  // Of the files in Oner's own folder only images and videos go into a record, under any name.
+  const own = join(f.home, '.oner'), session = join(own, 'cloud', 'session.json');
+  symlinkSync(session, join(f.checkout, 'notes.txt'));
+  symlinkSync(own, join(f.checkout, 'linked'));
+  writeFileSync(join(own, 'shot.gif'), gif);
+  writeFileSync(join(own, 'server.key'), 'key');
+  const count = f.cli('read', { project, uuid }).item.attachments.length;
+  for (const path of [session, 'notes.txt', 'linked/server.key', 'linked/cloud/session.json']) {
+    assert.match(f.cli('attach', { project, uuid, operation: randomUUID(), path, name: 'shot.gif' }, 1).error, /own files/, path);
+  }
+  f.cli('attach', { project, uuid, operation: randomUUID(), path: join(own, 'shot.gif') });
+  assert.equal(f.cli('read', { project, uuid }).item.attachments.length, count + 1);
 });
 
 test('an expired session asks to sign in again and never reads local copies of team data', async (t) => {

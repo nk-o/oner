@@ -1,6 +1,7 @@
 import { createHash, randomUUID } from 'node:crypto';
-import { lstatSync, mkdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { lstatSync, mkdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+import { onerHome } from './workspace.mjs';
 
 export const mediaTypes = { png: 'image/png', jpg: 'image/jpeg', webp: 'image/webp', gif: 'image/gif',
   mp4: 'video/mp4', webm: 'video/webm', mov: 'video/quicktime' };
@@ -87,13 +88,26 @@ export const fileIn = address => /(?:^|\/)([a-f0-9]{64}(?:\.[a-z0-9]{1,8})?)(?:[
 /** The type a file's own name gives it, if it is an image or a video. */
 export const typeOf = name => mediaTypes[/\.(\w+)$/.exec(name)?.[1].toLowerCase().replace('jpeg', 'jpg')];
 
+// Folders are compared as the disk knows them: one can be spelled in several ways, such as in another case on macOS.
+function inOnerHome(file) {
+  const home = statSync(onerHome(), { throwIfNoEntry: false });
+  for (let folder = dirname(file); home; folder = dirname(folder)) {
+    const { dev, ino } = statSync(folder);
+    if (dev === home.dev && ino === home.ino) return true;
+    if (folder === dirname(folder)) return false;
+  }
+}
+
 /** The bytes of a file an agent names on this computer, or an error to answer with. */
 export function readUpload(path) {
-  let stat;
-  try { stat = statSync(path); } catch (error) { return { error: `Cannot read ${path}: ${error.code}.` }; }
+  let file, stat;
+  try { file = realpathSync(path); stat = statSync(file); } catch (error) { return { error: `Cannot read ${path}: ${error.code}.` }; }
   if (!stat.isFile() || !stat.size) return { error: `${path} is not a file with content.` };
   if (stat.size > maxUpload) return { error: 'File exceeds 50 MiB.' };
-  return { bytes: readFileSync(path) };
+  const bytes = readFileSync(file);
+  // Pictures of personal records live there too, and may go into another record.
+  if (inOnerHome(file) && !Object.values(mediaTypes).some(type => mediaExtension(type, bytes))) return { error: `${path} is one of Oner's own files. Of those only images and videos can be attached.` };
+  return { bytes };
 }
 
 // Model APIs refuse an image over 5 MB as base64, and one refused image can stop a whole conversation.
