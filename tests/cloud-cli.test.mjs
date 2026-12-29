@@ -154,13 +154,14 @@ test('agents attach a file from disk to a cloud record and read it back', async 
   assert.deepEqual(readFileSync(f.cli('file', { project: 'personal', file: mine.url }).path), gif);
 
   // Of the files in Oner's own folder only images and videos go into a record, under any name.
-  const own = join(f.home, '.oner'), session = join(own, 'cloud', 'session.json');
-  symlinkSync(session, join(f.checkout, 'notes.txt'));
-  symlinkSync(own, join(f.checkout, 'linked'));
+  const own = join(f.home, '.oner'), text = join(own, 'local', 'notes.txt');
+  mkdirSync(join(own, 'local'));
+  writeFileSync(text, 'notes');
   writeFileSync(join(own, 'shot.gif'), gif);
-  writeFileSync(join(own, 'server.key'), 'key');
+  symlinkSync(text, join(f.checkout, 'notes.txt'));
+  symlinkSync(own, join(f.checkout, 'linked'));
   const count = f.cli('read', { project, uuid }).item.attachments.length;
-  for (const path of [session, 'notes.txt', 'linked/server.key', 'linked/cloud/session.json']) {
+  for (const path of [text, 'notes.txt', 'linked/local/notes.txt']) {
     assert.match(f.cli('attach', { project, uuid, operation: randomUUID(), path, name: 'shot.gif' }, 1).error, /own files/, path);
   }
   f.cli('attach', { project, uuid, operation: randomUUID(), path: join(own, 'shot.gif') });
