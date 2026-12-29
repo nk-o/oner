@@ -1811,16 +1811,19 @@ test('a task page lists its open subtasks, adds more and picks its main task', c
     record('S-11', 'Closed task', { status: 'Done' }),
     record('S-20', 'Linked note'),
     { ...record('S-12', 'Elsewhere'), project: 'other' },
+    record('S-13', 'Only mine', { visibleTo: 'me' }),
   ];
   const page = await projectsPage(t, {
     items, projects: [{ id: 'personal', name: 'Studio' }, { id: 'other', name: 'Other' }], people: [], workspaces: {}, projectAliases: {},
   });
   const writes = [];
+  let down = false;
   await page.route('**/api/projects', route => {
     if (route.request().method() !== 'POST') return route.fallback();
+    if (down) return route.fulfill({ status: 500, json: { error: 'Down' } });
     const change = route.request().postDataJSON();
     writes.push(change);
-    if (change.action === 'create') items.push(record('S-' + (items.length + 30), change.title, { uuid: change.uuid, parentId: change.parentId }));
+    if (change.action === 'create') items.push(record('S-' + (items.length + 30), change.title, { uuid: change.uuid, parentId: change.parentId, visibleTo: change.visibleTo }));
     if (change.changes?.status) items.find(i => i.uuid === change.uuid).status = change.changes.status;
     return route.fulfill({ json: { uuid: change.uuid } });
   });
@@ -1899,6 +1902,321 @@ test('a task page lists its open subtasks, adds more and picks its main task', c
   await page.keyboard.press('Enter');
   await page.locator('.subtask-list .row', { hasText: 'First' }).waitFor();
   assert.ok(await page.getByRole('textbox', { name: 'New subtask' }).evaluate(input => input === document.activeElement));
+  assert.equal(writes.at(-1).visibleTo, undefined);
+
+  // A subtask of a record that only this person sees is theirs alone too.
+  await page.goto(origin + '?item=u-S-13');
+  await page.getByRole('button', { name: 'Add a subtask' }).click();
+  await page.getByRole('textbox', { name: 'New subtask' }).fill('Second');
+  await page.keyboard.press('Enter');
+  await page.locator('.subtask-list .row', { hasText: 'Second' }).getByTitle('Only you can see it').waitFor();
+  for (let i = 0; i < 50 && writes.at(-1).title !== 'Second'; i++) await page.waitForTimeout(50);
+  assert.deepEqual([writes.at(-1).title, writes.at(-1).visibleTo], ['Second', 'me']);
+  // Not saved and taken up again from the input below, it still is.
+  down = true;
+  await page.getByRole('textbox', { name: 'New subtask' }).fill('Third');
+  await page.keyboard.press('Enter');
+  await page.getByRole('alert').filter({ hasText: '“Third” was not saved' }).waitFor();
+  down = false;
+  await page.getByRole('textbox', { name: 'New subtask' }).blur();
+  await page.keyboard.press('Escape');
+  await page.getByText('Recover a draft').click();
+  await page.locator('.recovery button').click();
+  assert.equal(await page.getByRole('textbox', { name: 'New record' }).inputValue(), 'Third');
+  await page.getByRole('textbox', { name: 'New record' }).press('Enter');
+  await page.waitForFunction(() => document.querySelector('.o-toast')?.innerText.includes('Third'));
+  assert.deepEqual([writes.at(-1).title, writes.at(-1).visibleTo], ['Third', 'me']);
+});
+
+test('a private subtask that was not saved stays private with an agent picked and once its main task is shown to everyone', chromiumTest, async t => {
+  const main = { id: 'S-1', uuid: 'u-S-1', title: 'Only mine', project: 'personal', kind: 'task', bucket: 'work', status: 'To do', description: '', comments: [], visibleTo: 'me' };
+  const page = await projectsPage(t, { items: [main], projects: [{ id: 'personal', name: 'Studio' }, { id: 'garden', name: 'Garden' }], agents: ['claude'], people: [], workspaces: {}, projectAliases: {} });
+  const writes = [], asked = [];
+  let down = false, slow;
+  await page.route('**/api/projects', async route => {
+    if (route.request().method() !== 'POST') return route.fallback();
+    if (down) { await slow; return route.fulfill({ status: 500, json: { error: 'Down' } }); }
+    const { action, title, visibleTo, project, uuid } = route.request().postDataJSON();
+    if (action === 'create') writes.push([title, visibleTo, project]);
+    return route.fulfill({ json: { uuid } });
+  });
+  await page.route('**/api/agent', route => { asked.push(route.request().postDataJSON().text); return route.fulfill({ json: { plans: [] } }); });
+  const field = page.getByRole('textbox', { name: 'New subtask' }), input = page.getByRole('textbox', { name: 'New record' }), lock = page.locator('.o-composer').getByTitle('Only you will see it');
+  const refuse = async title => {
+    main.visibleTo = 'me';
+    await page.goto(origin + '?item=u-S-1');
+    await page.getByRole('button', { name: 'Add a subtask' }).click();
+    down = true;
+    await field.fill(title);
+    await field.press('Enter');
+    await page.getByRole('alert').filter({ hasText: `“${title}” was not saved` }).waitFor();
+    down = false;
+  };
+  const leave = async () => {
+    await field.blur();
+    await page.keyboard.press('Escape');
+    await field.waitFor({ state: 'detached' });
+  };
+  const take = async title => {
+    await page.getByText('Recover a draft').click();
+    // The newest comes first.
+    await page.locator('.recovery button').first().click();
+    assert.equal(await page.locator('.o-composer textarea').inputValue(), title);
+    // A recovered draft then leaves its old place.
+    await page.waitForFunction(title => !Object.entries(localStorage).some(([key, value]) => key.includes(':copy-') && JSON.parse(value).values.text === title), title);
+  };
+  const recover = async title => {
+    await leave();
+    await take(title);
+  };
+  const shown = async () => {
+    main.visibleTo = null;
+    await Promise.all([page.waitForResponse(response => response.url().includes('/api/projects')), page.evaluate(() => dispatchEvent(new Event('focus')))]);
+    await page.getByTitle('Only you can see it').first().waitFor({ state: 'detached' });
+  };
+  const saved = async (title, visibleTo, project = 'personal') => {
+    for (let i = 0; i < 50 && !writes.length && !asked.length; i++) await page.waitForTimeout(50);
+    assert.deepEqual([writes.splice(0), asked], [[[title.trim(), visibleTo, project]], []]);
+    // The page has its answer once it no longer holds the words.
+    await page.waitForFunction(() => !Object.values(localStorage).some(value => value.includes('"sending"')));
+  };
+
+  // The main task is shown to everyone before the words are sent again, from the input below, from the same field, and reworded there.
+  await refuse('First');
+  await shown();
+  await recover('First');
+  await lock.waitFor();
+  await input.press('Enter');
+  await saved('First', 'me');
+  await refuse('Second');
+  await shown();
+  await field.press('Enter');
+  await saved('Second', 'me');
+  await refuse('Third');
+  await shown();
+  await field.fill('Third, reworded');
+  await field.press('Enter');
+  await saved('Third, reworded', 'me');
+  // Reworded words that wait on the record over a reload are no different.
+  await refuse('Third');
+  await field.fill('Third, later');
+  main.visibleTo = null;
+  await page.reload();
+  await page.locator('.subtask-form').getByTitle('Only you will see it').waitFor();
+  await field.press('Enter');
+  await saved('Third, later', 'me');
+  // Cleared and brought back they are too, and what is typed instead of them is not.
+  const subtaskLock = page.locator('.subtask-form').getByTitle('Only you will see it');
+  const clear = async box => { await box.press('ControlOrMeta+a'); await box.press('Backspace'); };
+  main.visibleTo = 'me';
+  await page.goto(origin + '?item=u-S-1');
+  await page.getByRole('button', { name: 'Add a subtask' }).click();
+  await field.pressSequentially('Back');
+  await shown();
+  for (let i = 0; i < 4; i++) await field.press('Backspace');
+  assert.equal(await subtaskLock.count(), 0);
+  await field.press('ControlOrMeta+z');
+  assert.equal(await field.inputValue(), 'Back');
+  await subtaskLock.waitFor();
+  await clear(field);
+  await field.pressSequentially('Instead');
+  assert.equal(await subtaskLock.count(), 0);
+  await field.press('Enter');
+  await saved('Instead', undefined);
+  // Nor is what is typed while the private words are refused.
+  await refuse('Late');
+  await shown();
+  let refused;
+  down = true;
+  slow = new Promise(resolve => { refused = resolve; });
+  await field.press('Enter');
+  await field.pressSequentially('Meanwhile');
+  refused();
+  await page.getByRole('alert').filter({ hasText: '“Late” was not saved' }).waitFor();
+  down = false;
+  assert.equal(await subtaskLock.count(), 0);
+  await field.press('Enter');
+  await saved('Meanwhile', undefined);
+  assert.equal(await field.inputValue(), 'Late');
+  await field.press('Enter');
+  await saved('Late', 'me');
+  // Undo can put private words together with others that the field held. The whole is private.
+  const undone = async box => { const before = await box.inputValue(); await box.press('ControlOrMeta+z'); const after = await box.inputValue(); assert.notEqual(after, before); return after; };
+  await refuse('Held');
+  await shown();
+  down = true;
+  slow = new Promise(resolve => { refused = resolve; });
+  await field.press('Enter');
+  await field.pressSequentially('Other');
+  await clear(field);
+  refused();
+  await page.waitForFunction(() => document.querySelector('.subtask-form input').value === 'Held');
+  down = false;
+  const both = await undone(field);
+  await subtaskLock.waitFor();
+  await field.press('Enter');
+  await saved(both, 'me');
+  // The same words typed anew are like any other.
+  await refuse('Again');
+  await shown();
+  await field.press('Enter');
+  await saved('Again', 'me');
+  await field.pressSequentially('Again');
+  await field.press('Backspace');
+  assert.equal(await undone(field), 'Again');
+  assert.equal(await subtaskLock.count(), 0);
+  await field.press('Enter');
+  await saved('Again', undefined);
+  // Nor does a longer title share the mark of a refused one it starts with.
+  await refuse('Call');
+  await shown();
+  await clear(field);
+  await field.pressSequentially('Calling');
+  assert.equal(await subtaskLock.count(), 0);
+  // Undo back to the refused words brings their mark back, and it stays as they are added to.
+  await clear(field);
+  for (let i = 0; i < 10 && await field.inputValue() !== 'Call'; i++) await field.press('ControlOrMeta+z');
+  await field.press('End');
+  await field.pressSequentially(' Bob');
+  assert.equal(await field.inputValue(), 'Call Bob');
+  await subtaskLock.waitFor();
+  await field.press('Enter');
+  await saved('Call Bob', 'me');
+  await clear(field);
+  await field.pressSequentially('Calling');
+  await field.press('Enter');
+  await saved('Calling', undefined);
+  await field.press('Enter');
+  await saved('Call', 'me');
+  // Of two refused titles the second is offered once the first is saved, as private as it was.
+  await refuse('Left');
+  down = true;
+  await field.fill('Right');
+  await field.press('Enter');
+  await page.getByRole('alert').filter({ hasText: '“Left”, “Right” were not saved' }).waitFor();
+  down = false;
+  await shown();
+  await field.press('Enter');
+  await saved('Left', 'me');
+  assert.equal(await field.inputValue(), 'Right');
+  await field.press('End');
+  await field.pressSequentially(' away');
+  await field.press('Enter');
+  await saved('Right away', 'me');
+  await field.press('Enter');
+  await saved('Right', 'me');
+  // What is typed after that is for everyone, like the task.
+  await field.fill('Open');
+  assert.equal(await page.locator('.subtask-form').getByTitle('Only you will see it').count(), 0);
+  await field.press('Enter');
+  await saved('Open', undefined);
+
+  // With an agent picked they still go straight to their project.
+  await refuse('Fourth');
+  await page.goto(origin);
+  await page.locator('.o-face-btn').click();
+  await page.getByRole('button', { name: 'Claude' }).click();
+  await refuse('Fifth');
+  await recover('Fifth');
+  await lock.waitFor();
+  await page.locator('.o-composer textarea').press('Enter');
+  await saved('Fifth', 'me');
+  // Also cleared and brought back, and sent to another project.
+  const area = page.locator('.o-composer textarea');
+  await refuse('Cleared');
+  await recover('Cleared');
+  await area.press('ControlOrMeta+a');
+  await area.press('Backspace');
+  await lock.waitFor({ state: 'detached' });
+  await area.press('ControlOrMeta+z');
+  assert.equal(await area.inputValue(), 'Cleared');
+  await lock.waitFor();
+  await area.press('Enter');
+  await saved('Cleared', 'me');
+  // What is typed instead of them has no mark, also over undo and redo.
+  const typed = async () => {
+    await clear(area);
+    await area.pressSequentially('Fresh');
+    await area.press('Backspace');
+    await area.press('ControlOrMeta+z');
+    await area.press('ControlOrMeta+Shift+z');
+    return area.inputValue();
+  };
+  await page.goto(origin);
+  await page.locator('.o-face-btn').click();
+  await page.getByRole('button', { name: /^No agent/ }).click();
+  await refuse('Replaced');
+  await recover('Replaced');
+  const fresh = await typed();
+  assert.equal(await lock.count(), 0);
+  await area.press('Enter');
+  await saved(fresh, undefined);
+  await page.goto(origin);
+  await page.locator('.o-face-btn').click();
+  await page.getByRole('button', { name: 'Claude' }).click();
+  await refuse('Moved');
+  await recover('Moved');
+  await page.locator('.o-composer').getByRole('button', { name: /^Project/ }).click();
+  await page.getByRole('menuitemradio', { name: 'Garden' }).click();
+  await lock.waitFor();
+  await area.press('Enter');
+  await saved('Moved', 'me', 'garden');
+  // Undo changes the words and leaves the project that was picked.
+  await refuse('Kept');
+  await recover('Kept');
+  await area.pressSequentially(' x');
+  await page.locator('.o-composer').getByRole('button', { name: /^Project/ }).click();
+  await page.getByRole('menuitemradio', { name: 'Garden' }).click();
+  await area.focus();
+  const kept = await undone(area);
+  await lock.waitFor();
+  await area.press('Enter');
+  await saved(kept, 'me', 'garden');
+  // Two drafts that undo puts together stay private too, with an agent picked.
+  await refuse('One');
+  await leave();
+  await refuse('Two');
+  await recover('Two');
+  await clear(area);
+  await take('One');
+  const joined = await undone(area);
+  assert.ok(joined.includes('One') && joined.includes('Two'), joined);
+  await lock.waitFor();
+  await area.press('Enter');
+  await saved(joined, 'me');
+  // An agent picked for one of them is not picked for the other.
+  await refuse('Mine');
+  await leave();
+  await refuse('Given');
+  await recover('Given');
+  await clear(area);
+  await take('Mine');
+  await page.locator('.o-face-btn').click();
+  await page.getByRole('button', { name: 'Claude' }).click();
+  await lock.waitFor({ state: 'detached' });
+  const mixed = await undone(area);
+  assert.ok(mixed.includes('Given'), mixed);
+  await lock.waitFor();
+  await area.press('Enter');
+  await saved(mixed, 'me');
+  // Until the person picks an agent for them.
+  await refuse('Sixth');
+  await recover('Sixth');
+  await page.goto(origin);
+  await lock.waitFor();
+  await page.locator('.o-face-btn').click();
+  await page.getByRole('button', { name: 'Claude' }).click();
+  await lock.waitFor({ state: 'detached' });
+  const tell = page.getByRole('textbox', { name: 'Tell Claude what needs doing' });
+  await tell.press('Enter');
+  for (let i = 0; i < 50 && !asked.length; i++) await page.waitForTimeout(50);
+  assert.deepEqual(asked.splice(0), ['Sixth']);
+  // What is typed anew goes to the agent as before.
+  await tell.fill('Water the garden');
+  assert.equal(await lock.count(), 0);
+  await tell.press('Enter');
+  for (let i = 0; i < 50 && !asked.length; i++) await page.waitForTimeout(50);
+  assert.deepEqual(asked, ['Water the garden']);
 });
 
 test('a saved team status is the precondition of the next edit', chromiumTest, async t => {

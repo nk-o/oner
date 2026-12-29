@@ -29,6 +29,8 @@ export function Kind({kind, size}: {kind: string; size: number}) {
 }
 
 export const onlyMe = 'Only you can see it';
+/** Beside a field whose words are saved for this person alone. */
+export const Private = () => <span className="o-mine" role="img" aria-label="Only you will see it" title="Only you will see it"><Lock size={15} aria-hidden="true"/></span>;
 /** A record's type, with a lock on it while nobody else sees the record. */
 export const Art = ({item, size = 27}: {item: RecordItem; size?: number}) =>
   <span className="o-art" style={{width: size, height: size}}><Kind kind={item.kind} size={size}/>

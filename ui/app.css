@@ -735,6 +735,7 @@ a.o-bubble:hover { background: var(--fill2); }
 .o-composer .trigger { width: auto; max-width: 170px; min-height: 40px; border-radius: 20px; font-size: 14px; color: var(--quiet2); }
 .o-composer .o-send { width: 40px; height: 40px; margin-left: 3px; }
 .o-composer:not([data-active]):not(.o-bulk) .project { display: none; }
+.o-mine { display: grid; place-items: center; flex: none; height: 40px; padding: 0 4px; color: var(--quiet2); }
 /* The bar for picked rows names the same properties by the same signs. */
 .o-bulk { align-items: center; gap: 4px; margin: 0 auto; padding-left: 18px; width: fit-content; max-width: 100%; animation: rise .16s ease-out; }
 .o-bulk b { font-weight: 560; font-size: 14.5px; margin-right: 6px; white-space: nowrap; }

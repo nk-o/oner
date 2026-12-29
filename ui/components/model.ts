@@ -87,7 +87,7 @@ export type Snapshot = {
 export type Change = {
   parts?: string[];
   action: 'create' | 'comment' | 'edit' | 'logo'; image?: string|null; previous?: string|null; uuid: string; id?: string; text?: string;
-  kind?: string; project?: string; group?: string; title?: string; description?: string; parentId?: string;
+  kind?: string; project?: string; group?: string; title?: string; description?: string; parentId?: string; visibleTo?: 'me' | null;
   changes?: Values; before?: Values; answerTo?: string; choice?: string;
 };
 export type Values = Record<string, string | string[] | null>;

@@ -130,6 +130,8 @@ test('sign-in from Settings, then team projects, records and comments come from 
   assert.equal((await fetch(url('/api/projects'), { headers: held })).status, 200);
   assert.equal((await post('/api/projects', create)).status, 200);
   assert.equal(Object.values((await state()).records).filter(r => r.title === 'Coupon field overflows').length, 1);
+  assert.equal((await post('/api/projects', { ...create, uuid: randomUUID(), title: 'Ask about the fee', visibleTo: 'me' })).status, 200);
+  assert.deepEqual(Object.values((await state()).records).filter(r => r.visibleTo).map(r => r.title), ['Ask about the fee']);
 
   const comment = await post('/api/projects', { action: 'comment', uuid: recordSeed.uuid, id: randomUUID(), text: 'Fixed in staging.', project: team, team: version });
   assert.equal(comment.status, 200);

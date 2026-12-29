@@ -46,6 +46,16 @@ const reveal = (node: Element | null) => { node?.scrollIntoView({block: 'nearest
 /** Why a form was not saved. It stands at its end, and comes in sight also where the form is longer than its card. */
 export const Refused = ({error}: {error: string}) => error ? <p role="alert" ref={reveal}>{error}</p> : null;
 
+/** The texts a field has held since the first private one, and whether each was private. */
+export type Marks = Map<string, boolean>;
+export const leave = (marks: Marks, text: string, mine: boolean) => { if (mine || marks.size) marks.set(text, mine); };
+/** Whether the words now in a field are private. A field that was cleared starts anew. Undo and redo bring each text back as it was;
+ * one the field never held can be put together from private words, so it is private too. */
+export function stillMine(marks: Marks, {currentTarget: {value}, nativeEvent}: {currentTarget: {value: string}; nativeEvent: Event}, mine: boolean) {
+  if (!value) return false;
+  return (nativeEvent as InputEvent).inputType?.startsWith('history') ? marks.get(value) ?? !!marks.size : mine;
+}
+
 const entered = new WeakSet<Element>();
 /** For `onFocus` of a field that can open with words in it: the browser puts the caret before them, and the person goes on after them. A press chooses its own place, and later the caret stays where the person left it. */
 export function atEnd({currentTarget: field}: {currentTarget: HTMLTextAreaElement}) {
