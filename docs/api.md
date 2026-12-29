@@ -106,8 +106,9 @@ A comment with `question: { choices: [{ label, status? }] }` asks a person somet
 `answerTo` answers the question of that id. A question takes one answer; a second one is refused
 with 409. A record's `question` is `{ id, text, choices, author, executor, askedAt }` while its newest
 question has no answer and the record is open, else null. An agent asks with `comment_record` and gets
-the answer from `report_work`, whose `answers` hold every `{ question, text, author, at }` given on the
-record, oldest first, or from `read_record`. A question that a newer one replaced takes no answer. In
+the answer from `report_work`, whose `answers` hold every `{ question, text, author, executor, at }`
+given on the record, oldest first, or from `read_record`. `executor` names the agent that wrote an answer;
+one the person gave themselves has none. A question that a newer one replaced takes no answer. In
 Oner Cloud a person's plain comment after a question that is still open is in `answers` too, because
 Oner 0.15 has no answer buttons; the question stays open.
 

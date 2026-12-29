@@ -169,11 +169,16 @@ test('a question waits for one answer from the app, which moves the record and r
   const [item] = app().items;
   assert.deepEqual([item.question, item.status], [null, 'In progress']);
   const { answers } = await call('report_work', { session: next });
-  assert.deepEqual(answers.map(({ question, text }) => [question, text]), [['When?', 'Plant now']]);
+  assert.deepEqual(answers.map(({ question, text, executor }) => [question, text, executor]), [['When?', 'Plant now', undefined]]);
   await call('edit_record', { id: uuid, before: { status: 'In progress' }, changes: { status: 'In review' } });
   app(reply);
   assert.equal(app().items[0].status, 'In review');
   assert.equal(app({ ...reply, id: randomUUID(), text: 'Wait', choice: 'Wait' }).reason, 'answered');
+  // An agent may pass on what a person told it, and the one that asked reads who wrote the answer.
+  const { id: which } = await call('comment_record', { id: uuid, text: 'Which bed?', executor, question: { choices } });
+  await call('comment_record', { id: uuid, text: 'The sunny one', executor: 'Codex · GPT-5.6', answerTo: which });
+  const passed = (await call('report_work', { session: next })).answers.at(-1);
+  assert.deepEqual([passed.text, passed.executor], ['The sunny one', 'Codex · GPT-5.6']);
 });
 
 test('one agent at a time works on a record, and starting sets its status and executor', async t => {

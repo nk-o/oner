@@ -264,7 +264,7 @@ const tools = {
     },
   },
   report_work: {
-    summary: 'Keep your work session live. Call it before a step that may take an hour or more, and to see answers; your writes to the record keep the session live too, and after a longer silence this call continues it unless another session took the record. `answers` holds every answer people gave to questions on the record, oldest first',
+    summary: 'Keep your work session live. Call it before a step that may take an hour or more, and to see answers; your writes to the record keep the session live too, and after a longer silence this call continues it unless another session took the record. `answers` holds every answer people gave to questions on the record, oldest first. One with `executor` was written by that agent, not by the author themselves',
     input: object({ session: string('The id start_work returned') }, ['session']),
     run: ({ session }) => {
       const { work, missing } = reportWork(session);
@@ -272,7 +272,7 @@ const tools = {
       if (!work) refuse('This work session ended, or another one took the record. Call start_work again.');
       const comments = local().items.find(item => item.uuid === work.record)?.comments ?? [];
       return { ...answer(work), answers: comments.filter(c => c.answerTo).map(c => ({
-        question: comments.find(asked => asked.id === c.answerTo)?.body ?? '', text: c.body, author: c.author, at: c.createdAt })) };
+        question: comments.find(asked => asked.id === c.answerTo)?.body ?? '', text: c.body, author: c.author, executor: c.executor ?? c.client ?? null, at: c.createdAt })) };
     },
   },
   list_next: {
