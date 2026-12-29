@@ -28,7 +28,10 @@ const token = randomBytes(16).toString('hex');
 // Keep the assets and the loaded API on the same revision until the next launch.
 const asset = path => readFileSync(join(repo, 'ui', path));
 const assets = new Map(['/index.html', '/app.js', '/markdown.js', '/app.css', '/geist.woff2', '/icon.svg'].map(path => [path, asset(path)]));
-const page = assets.get('/index.html').toString()
+// A browser may still hold /app.js of another server that had this port before, so the page takes its files from a
+// folder with a new name at each start.
+const folder = '/' + randomBytes(16).toString('hex');
+const page = assets.get('/index.html').toString().replace('"/app.js"', `"${folder}/app.js"`).replace('"/app.css"', `"${folder}/app.css"`)
   .replaceAll('__TOKEN__', token).replace('__PANEL_PID__', String(process.pid)).replaceAll('__DRAFT_PROFILE__', panelId);
 const locked = readFileSync(join(repo, 'panel', 'locked.html'));
 
@@ -135,20 +138,30 @@ async function snapshot(params) {
   };
 }
 
+// Oner has no service worker, so one asked for here was left by another server on this port. This one replaces it and
+// leaves, and opens a link of `oner` anew; other pages may hold something typed.
+const leave = `oninstall = () => skipWaiting();
+onactivate = event => event.waitUntil(registration.unregister().then(() => clients.matchAll({ type: 'window' })).then(all => Promise.all(all.filter(one => new URL(one.url).searchParams.has('key')).map(one => one.navigate(one.url)))));`;
+
 function handler(port) {
   const hosts = new Set([`127.0.0.1:${port}`, `localhost:${port}`]);
   return async (req, res) => {
     if (!hosts.has(req.headers.host)) return send(res, 403, { error: 'Unknown host.' });
+    if (req.headers['service-worker'] === 'script') {
+      res.setHeader('Service-Worker-Allowed', '/');
+      return send(res, 200, leave, 'text/javascript');
+    }
     try {
       const url = new URL(req.url, `http://${req.headers.host}`);
-      const path = url.pathname;
+      const path = url.pathname.replace(/^\/[0-9a-f]{32}(?=\/(?:app\.js|markdown\.js|app\.css)$)/, '');
       const isPage = req.method === 'GET' && isPagePath(path);
       const { ok, renew } = admitted(req);
       if (renew) res.setHeader('Set-Cookie', cookieHeader());
       if (isPage && url.searchParams.has('key')) {
         if (!ok && useLink(port, req, url.searchParams.get('key'))) res.setHeader('Set-Cookie', cookieHeader());
         url.searchParams.delete('key');
-        return res.writeHead(303, { Location: path + url.search, 'Cache-Control': 'no-store', 'Referrer-Policy': 'no-referrer' }).end();
+        // The same for its pages.
+        return res.writeHead(303, { Location: path + url.search, 'Cache-Control': 'no-store', 'Clear-Site-Data': '"cache"', 'Referrer-Policy': 'no-referrer' }).end();
       }
       // The files of the interface are public, and /api/panel tells `oner` which server this is.
       if (!ok && path !== '/api/panel' && !(assets.has(path) && !path.endsWith('.html'))) {

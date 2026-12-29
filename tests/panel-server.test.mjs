@@ -36,7 +36,9 @@ test('any number of --open runs leave one server and open the browser each time'
   for (const legacy of ['/products', '/api/products', '/product-media/old']) {
     assert.equal((await fetch(url(legacy))).status, 404);
   }
-  assert.match(page, /src="\/app.js"/);
+  const script = /src="([^"]+)"/.exec(page)[1];
+  assert.notEqual(script, '/app.js');
+  assert.equal(await (await fetch(url(script))).text(), readFileSync(join(repo, 'ui', 'app.js'), 'utf8'));
   for (const query of ['view=settings', 'view=skills', 'view=workspace']) {
     assert.equal(await (await fetch(url('/?' + query))).text(), page);
   }
@@ -175,6 +177,39 @@ test('a key that others could read is replaced, and the server that used it too'
   await enter(out);
   assert.equal((await fetch(url('/api/projects'))).status, 200);
   assert.notEqual((await (await fetch(url('/api/panel'))).json()).pid, pid);
+});
+
+test('Oner opens in a browser that holds files or a service worker of another server from the same address', {
+  skip: !process.env.PLAYWRIGHT_CORE && 'Set PLAYWRIGHT_CORE to run Chromium',
+}, async (t) => {
+  const { chromium } = createRequire(import.meta.url)(process.env.PLAYWRIGHT_CORE);
+  const browser = await chromium.launch();
+  t.after(() => browser.close());
+  const files = {
+    '/app.js': "document.title = 'Other';",
+    '/files/worker.js': "oninstall = () => skipWaiting(); onactivate = event => event.waitUntil(clients.claim()); onfetch = event => { if (event.request.mode === 'navigate') event.respondWith(new Response('<title>Other</title>', { headers: { 'Content-Type': 'text/html' } })); };",
+  };
+  const scripts = ["import('/app.js');", "navigator.serviceWorker.register('/files/worker.js', { scope: '/' }).then(() => navigator.serviceWorker.ready).then(() => { document.title = 'Other'; });"];
+  await Promise.all(scripts.map(async script => {
+    const other = createServer((req, res) => files[req.url] ? res.writeHead(200, { 'Content-Type': 'text/javascript', 'Cache-Control': 'max-age=31536000, immutable', 'Service-Worker-Allowed': '/' }).end(files[req.url])
+      : res.writeHead(200, { 'Content-Type': 'text/html' }).end(`<script type="module">${script}</script>`));
+    await new Promise(done => other.listen(0, '127.0.0.1', done));
+    const { port } = other.address(), page = await browser.newContext().then(context => context.newPage());
+    await page.goto(`http://127.0.0.1:${port}/`);
+    await page.waitForFunction(() => document.title === 'Other');
+    await page.goto('about:blank');
+    const typed = await page.context().newPage();
+    await typed.goto(`http://127.0.0.1:${port}/`);
+    await typed.evaluate(() => document.body.append(document.createElement('input')));
+    await typed.locator('input').fill('Not sent yet');
+    other.closeAllConnections();
+    await new Promise(done => other.close(done));
+    const oner = spawn(process.execPath, ['bin/ui.mjs', '--port', String(port)], { cwd: repo, env: { ...env, XDG_DATA_HOME: join(home, String(port)) }, stdio: ['ignore', 'pipe', 'ignore'] });
+    t.after(() => oner.kill());
+    await page.goto(/http:\S+/.exec(await new Promise(done => oner.stdout.once('data', done)))[0]);
+    await page.locator('.o-page').first().waitFor({ timeout: 10000 });
+    assert.equal(await typed.locator('input').inputValue(), 'Not sent yet');
+  }));
 });
 
 test('a path the URL parser refuses does not bring the server down', async () => {
