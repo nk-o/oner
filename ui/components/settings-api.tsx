@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { read } from './server';
 import { post } from './store';
 
 const meta = (name: string) => document.querySelector<HTMLMetaElement>(`meta[name="${name}"]`)?.content;
@@ -7,7 +8,7 @@ const pid = Number(meta('panel-pid'));
 
 export async function request<T>(path: string, body?: object): Promise<T> {
   if (body) return post('/api/' + path, body);
-  const response = await fetch('/api/' + path), data = await response.json();
+  const response = await read('/api/' + path), data = await response.json();
   if (!response.ok) throw new Error(data.error);
   return data;
 }

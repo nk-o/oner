@@ -10,7 +10,7 @@ import { createServer } from 'node:http';
 import { homedir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { admitted, cookieHeader, proof, useLink } from './access.mjs';
+import { admitted, cookieHeader, letIn, pageKey, pageProof, proof, useLink, wait } from './access.mjs';
 import { askAgent, installedAgents } from './agent.mjs';
 import { cloudUrl, signedInMember } from './cloud.mjs';
 import { cloudAction, cloudChat, cloudComments, cloudFile, cloudProjects, cloudRecord, cloudScope, cloudStatus, cloudUpload, cloudWorkspace, cloudWrite } from './cloud-projects.mjs';
@@ -30,7 +30,7 @@ const asset = path => readFileSync(join(repo, 'ui', path));
 const assets = new Map(['/index.html', '/app.js', '/markdown.js', '/app.css', '/geist.woff2', '/icon.svg'].map(path => [path, asset(path)]));
 const page = assets.get('/index.html').toString()
   .replaceAll('__TOKEN__', token).replace('__PANEL_PID__', String(process.pid)).replaceAll('__DRAFT_PROFILE__', panelId);
-const locked = readFileSync(join(repo, 'panel', 'locked.html'));
+const locked = readFileSync(join(repo, 'panel', 'locked.html'), 'utf8');
 
 // The packaged desktop app is no checkout, and on macOS without developer tools git opens an install dialog.
 const checkout = existsSync(join(repo, '.git'));
@@ -150,13 +150,15 @@ function handler(port) {
         url.searchParams.delete('key');
         return res.writeHead(303, { Location: path + url.search, 'Cache-Control': 'no-store', 'Referrer-Policy': 'no-referrer' }).end();
       }
+      if (path === '/api/proof' && url.searchParams.has('nonce')) return send(res, 200, { proof: pageProof(port, url.searchParams.get('nonce')) });
       // The files of the interface are public, and /api/panel tells `oner` which server this is.
       if (!ok && path !== '/api/panel' && !(assets.has(path) && !path.endsWith('.html'))) {
         if (!isPage) return send(res, 401, { error: 'Run oner in a terminal to open Oner in this browser again.' });
         // Links open 127.0.0.1, and a browser keeps the cookie of localhost apart.
         if (req.headers.host.startsWith('localhost')) return res.writeHead(303, { Location: `http://127.0.0.1:${port}${path}${url.search}`, 'Cache-Control': 'no-store' }).end();
         res.setHeader('Content-Security-Policy', "default-src 'self'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'");
-        return send(res, 401, locked, 'text/html; charset=utf-8');
+        const { id, hash } = wait(port);
+        return send(res, 401, locked.replace('__WAIT__', id).replace('__HASH__', hash), 'text/html; charset=utf-8');
       }
       if ((path === '/api/chats' || path === '/api/projects' && req.headers['x-profile'] !== undefined) && req.headers['x-profile'] !== panelId) {
         return send(res, 409, { profileChanged: true, error: 'Waiting for the original Projects panel to reconnect.' });
@@ -236,7 +238,7 @@ function handler(port) {
           }
           res.setHeader('Referrer-Policy', 'no-referrer');
           res.setHeader('Content-Security-Policy', "default-src 'self'; style-src 'self' 'unsafe-inline'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'");
-          return send(res, 200, page, 'text/html; charset=utf-8');
+          return send(res, 200, page.replace('__SERVER_KEY__', pageKey(port)), 'text/html; charset=utf-8');
         }
         if (path.startsWith('/project-images/')) {
           const bytes = projectImage(path.slice('/project-images/'.length));
@@ -257,6 +259,7 @@ function handler(port) {
           const type = { '/app.css': 'text/css', '/geist.woff2': 'font/woff2', '/icon.svg': 'image/svg+xml' }[path];
           return sendTagged(req, res, assets.get(path), type ?? 'text/javascript; charset=utf-8', 'no-cache');
         }
+        if (path === '/api/proof') return send(res, 200, { proof: letIn(port, url.searchParams.get('wait')) });
         if (path === '/api/panel') {
           const nonce = url.searchParams.get('nonce');
           // A launcher from before the cookie asks without a nonce and would open an address without a link, so it is told to replace this server.

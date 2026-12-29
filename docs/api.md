@@ -48,7 +48,15 @@ Both are signed with `~/.oner/server.key`, which only the person's account can r
 file and restarting Oner signs every browser out. On Linux the server also refuses a connection from
 another account that holds a valid cookie; macOS does not name the account behind one. Without the cookie a page answers 401 with what
 to do and every other request answers 401 with an `error`, except the interface's own files and
-`/api/panel`. Oner Cloud has its own sign-in and none of this.
+`/api/panel` and `/api/proof?nonce=`. Oner Cloud has its own sign-in and none of this.
+
+Another program can take the port once the server stops, so an open page checks who answers. The local
+server puts a key for its port into `<meta name="server-key">`, the same after a restart, and
+`GET /api/proof?nonce=<nonce>` answers `{ proof }`, the HMAC-SHA256 of the nonce with that key in hex.
+The page asks with a new nonce before it sends anything and beside every read, and until the proof is
+right it shows that Oner isn't answering. A server without the placeholder filled in, such as Oner Cloud, is not
+asked. The page a browser sees without the cookie reloads only when `GET /api/proof?wait=<id>`, which
+needs the cookie, answers the text whose SHA-256 the page came with.
 
 | Request | Answer |
 | --- | --- |

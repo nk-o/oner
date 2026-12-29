@@ -2,7 +2,7 @@
 // can open the port, so a browser needs a pass signed with a key that only this account can read.
 // `oner` opens the server with a link that works once and is exchanged for a cookie. A link never
 // goes into the arguments of a command, which `ps` shows to every account.
-import { createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
+import { createHash, createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
 import { linkSync, lstatSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { onerHome } from './workspace.mjs';
@@ -116,3 +116,15 @@ export function admitted(req) {
 const claim = ({ port, pid }, nonce) => `server:${port}.${pid}.${nonce}`;
 export const proof = (server, nonce) => sign(claim(server, nonce));
 export const proves = (server, nonce, value) => signed(claim(server, nonce), value);
+
+// An open page outlives the server, and whatever listens on the port next answers it. The page comes
+// with a key of its own, the same after a restart on this port, and asks for a proof made with it.
+export const pageKey = port => sign(`page:${port}`);
+export const pageProof = (port, nonce) => createHmac('sha256', pageKey(port)).update(nonce).digest('hex');
+
+// A page that is not let in gets no key, only the hash of an answer that its server gives once it is.
+export const letIn = (port, id) => sign(`let-in:${port}.${id}`);
+export function wait(port) {
+  const id = randomBytes(16).toString('base64url');
+  return { id, hash: createHash('sha256').update(letIn(port, id)).digest('hex') };
+}
