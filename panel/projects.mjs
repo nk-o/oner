@@ -570,6 +570,9 @@ export function markMoved(project, team, records) {
   return saveLocal(root, raw, changes);
 }
 
+// The team project that the last finished move of a project went to.
+export const movedTo = project => readChanges(workFolder(workspaceRoot())).changes.moved?.[project]?.project;
+
 // The move id kept for a key (cloud, member and local project), so a repeated move by the same account goes on.
 export const moveId = key => readChanges(workFolder(workspaceRoot())).changes.moveIds?.[key];
 // A move of the same project in another tab may have replaced `was` first; both then go on with its id.

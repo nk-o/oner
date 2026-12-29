@@ -174,3 +174,20 @@ test('a person who takes another name during a move still has each record once',
   assert.equal((await inCloud(body.id)).filter(title => title === 'Held').length, 1);
   await rename('Alex Member');
 });
+
+test('a section and its documents stay in the cloud when Personal moves again', async () => {
+  const document = async (title, groupTitle) => {
+    const uuid = randomUUID();
+    assert.equal((await post('/api/projects', { action: 'create', uuid, project: 'personal', kind: 'document', title, description: '', groupTitle })).status, 200);
+    return uuid;
+  };
+  const uuid = await document('Yearly plan', 'Plans'), id = await move();
+  assert.equal((await post('/api/projects', { action: 'edit', uuid, project: id, team: version, before: { groupTitle: 'Plans' }, changes: { groupTitle: 'Strategy' } })).status, 200);
+  const later = await document('Recipe', 'Cooking');
+  assert.equal(await move(), id);
+  const { records } = await state();
+  assert.equal(records[uuid].groupTitle, 'Strategy');
+  assert.equal(records[later].groupTitle, 'Cooking');
+  const { sections } = (await read()).projects.find(p => p.id === id);
+  assert.ok(sections.includes('Strategy') && sections.includes('Cooking'), sections.join());
+});

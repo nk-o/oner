@@ -9,7 +9,7 @@ import { accountVersion, cloudScope, refusal, teamId } from './cloud-projects.mj
 import { homeBucket, isMedia, kinds, priorityLevel, statuses } from '../ui/project-model.mjs';
 import { projectImage } from './project-images.mjs';
 import { mediaTypes } from './project-media.mjs';
-import { localProject, markMoved, mediaBytes, moveId, projects, renewMoveId } from './projects.mjs';
+import { localProject, markMoved, mediaBytes, movedTo, moveId, projects, renewMoveId } from './projects.mjs';
 import { present } from './project-storage.mjs';
 
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
@@ -88,7 +88,9 @@ export async function moveProject(body) {
       const response = await fileRequest('POST', `${path}/logo?name=logo.png`, { headers: { ...onlyMine, 'content-type': 'image/png' }, body: logo });
       if (!response.ok) throw new CloudRefusal((await response.json().catch(() => null))?.error?.message ?? 'Oner Cloud refused the logo.', { status: response.status });
     }
-    const sections = [...new Set(project.sections.map(sectionName))];
+    // Once a move has finished, the sections there are the person's to arrange, and new ones follow them.
+    const kept = movedTo(project.id) === teamId(cloud.id) ? cloud.sections ?? [] : [];
+    const sections = [...new Set([...kept, ...project.sections.map(sectionName)])];
     // A move that stopped before may have left sections there that are gone here since. Each document
     // then names its own again, also an archived one.
     const renamed = Object.fromEntries((cloud.sections ?? []).filter(name => !sections.includes(name)).map(name => [name, null]));
