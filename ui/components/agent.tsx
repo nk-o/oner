@@ -34,7 +34,7 @@ function shelved(): {job: Job; accounts: string[]}[] {
 }
 
 export function useAgent() {
-  const {agents, items, projects, projectFor, workspaces, cloudUnavailable, project, part, item} = useProjects();
+  const {agents, items, projects, groups, projectFor, workspaces, cloudUnavailable, project, part, item} = useProjects();
   const {file, addTo, patch, named, unprefixed, home} = useDesk();
   const [picked, pick] = useState(kept('agent') as Name | null);
   const [jobs, setJobs] = useState<Job[]>(() => shelved().map(({job}) => job.running ? {...job, running: false, failed: {text: 'This request was interrupted.', plans: job.left}} : job));
@@ -55,21 +55,21 @@ export function useAgent() {
   const close = (id: string) => { live.current.get(id)?.stop?.abort(); live.current.delete(id); setJobs(list => list.filter(j => j.id !== id)); };
 
   // An answer can take minutes, so it is checked against the lists of the moment it is saved.
-  const lists = useRef({projects, items, workspaces});
-  lists.current = {projects, items, workspaces};
+  const lists = useRef({projects, items, groups, workspaces});
+  lists.current = {projects, items, groups, workspaces};
 
   // One plan at a time, so what saved stays saved and the rest can be tried again.
   async function carry(id: string, plans: Plan[]) {
     for (const [at, plan] of plans.entries()) {
       const sent = live.current.get(id), scope = plan.record?.scope ?? projectFor(plan.project ?? '')?.scope;
-      const record = plan.record && items.find(i => recordKey(i) === recordKey(plan.record!)), target = projectFor(record?.project ?? plan.project ?? '');
+      const record = plan.record && lists.current.items.find(i => recordKey(i) === recordKey(plan.record!)), target = lists.current.projects.find(p => p.id === (record?.project ?? plan.project));
       if (!sent) return;
       change(id, () => ({left: plans.slice(at)}));
       // Someone who was signed out when they asked may sign in and go on; another account may not.
       if (scope && sent.accounts.length && !sent.accounts.some(version => accounts.current.includes(version))) {
         return change(id, () => ({running: false, failed: {text: 'The account changed, so this was not saved.'}}));
       }
-      if ((plan.do === 'file' || plan.do === 'add') && !plan.shown && target && reveals(words(plan), sent.text, target, lists.current)) {
+      if ((plan.do === 'file' || plan.do === 'add') && !plan.shown && target && !record?.visibleTo && reveals(words(plan), sent.text, target, lists.current)) {
         change(id, j => ({asks: [...j.asks, {...plan, ...(plan.record && {title: '', description: words(plan)}), do: 'ask', shown: true, question: `Save this to ${record?.title ?? target.name}? It says more than you typed, and others can read it there.`,
           choices: [{label: 'Save', ...(plan.record ? {record: plan.record} : {project: plan.project})}]}]}));
       } else if (plan.do === 'ask') change(id, j => ({asks: [...j.asks, plan]}));
@@ -178,7 +178,11 @@ function Card({job, agency: {name, close, answer, retry, asIs, undo, separate}}:
       <button type="button" className="o-chip" onClick={() => retry(job)}>Try again</button>{!job.failed.plans && (placing ? <ProjectPicker value="" onChange={project => asIs(job, project)}/> :
         <button type="button" className="o-chip" onClick={() => { if (!asIs(job)) setPlacing(true); }}>Add as is</button>)}{cancel('Discard the request')}</div>}
     {job.asks.map((plan, at) => <div key={at} className="o-job-ask"><p>{plan.question}{plan.shown ? <small data-whole dir="auto">{words(plan)}</small> : plan.title && <small>{plan.title}</small>}</p>{cancel('Cancel the request')}
-      <div className="o-replies">{plan.choices!.map(option => <button key={option.label} type="button" className="o-chip" onClick={() => { card.current?.focus(); answer(job, plan, option); }}>{option.label}</button>)}
+      <div className="o-replies">{plan.choices!.map(option => {
+        // The agent words the label; the real name beside it says where a press saves.
+        const to = option.record ? items.find(i => recordKey(i) === recordKey(option.record!))?.title : option.project && projectFor(option.project)?.name;
+        return <button key={option.label} type="button" className="o-chip" onClick={() => { card.current?.focus(); answer(job, plan, option); }}>{option.label}{!plan.shown && to && to !== option.label && <small>{to}</small>}</button>;
+      })}
         {another === plan ? <ProjectPicker value="" onChange={project => answer(job, plan, {label: '', project})}/> :
           <button type="button" className="o-chip" data-quiet onClick={() => setAnother(plan)}>Another…</button>}</div></div>)}
     {rows.map(({ref, item, how, plan}) => <div key={recordKey(ref) + how} className="o-job-did"><Kind kind={(item ?? plan).kind} size={one ? 30 : 22}/>

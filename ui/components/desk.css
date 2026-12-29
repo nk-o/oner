@@ -358,6 +358,7 @@ body:has(.dialog ~ .o-toast) #app .o-toast { display: none; }
 .o-job-ask p { padding-top: 5px; overflow-wrap: anywhere; }
 .o-job-ask small[data-whole] { margin-top: 6px; color: inherit; white-space: pre-wrap; }
 .o-job-ask .o-replies { grid-column: 1/-1; align-items: center; }
+.o-job-ask .o-chip small { margin-left: 6px; color: var(--quiet2); }
 .o-job-did { display: flex; align-items: flex-start; gap: 11px; padding: 6px 12px 6px 10px; }
 .o-job-did > svg { flex: none; margin-top: -2px; }
 .o-job-did a { flex: 1; min-width: 0; }
