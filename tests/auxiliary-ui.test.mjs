@@ -189,7 +189,7 @@ test('Settings waits for one sign-in check before starting another, including af
       await held.promise;
       return route.fulfill({ status: 503, json: { error: 'Waiting for the server' } });
     }
-    return route.fulfill({ json: { status: 'signed_in', member: { name: 'Taylor' } } });
+    return route.fulfill({ json: { status: 'signed_in', address: 'https://cloud.example.test', member: { name: 'Taylor', email: 'taylor@example.test' } } });
   });
   await open('/settings/cloud');
   await page.locator('#cloud-sign-in').waitFor();
@@ -203,6 +203,7 @@ test('Settings waits for one sign-in check before starting another, including af
   await page.clock.runFor(1100);
   await page.locator('#cloud-sign-out').waitFor();
   assert.equal(await page.locator('#cloud-error').count(), 0);
+  assert.equal(await page.getByRole('link', { name: 'Manage sign-ins' }).getAttribute('href'), 'https://cloud.example.test/account');
 });
 
 async function chats(t, refuse) {
