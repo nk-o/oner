@@ -4,7 +4,7 @@ import { Check, CircleAlert, Laptop, Plug, X } from 'lucide-react';
 import { reveals } from '../project-model.mjs';
 import { Chip, Destination } from './choose';
 import { Pop } from './controls';
-import { useDesk } from './desk';
+import { takenBack, useDesk } from './desk';
 import { useFields } from './fields';
 import { Spin } from './list';
 import { kept, place, recordKey, recordPath, useProjects, type RecordItem } from './model';
@@ -118,7 +118,7 @@ export function useAgent() {
   }
   const undo = (job: Job) => {
     const added = job.done.flatMap(d => d.how === 'new' ? items.find(i => recordKey(i) === recordKey(d.ref)) ?? [] : []);
-    void patch(added, {status: 'Canceled', bucket: 'archive'}, added.length > 1 ? added.length + ' removed' : 'Removed');
+    void patch(added, takenBack, added.length > 1 ? added.length + ' removed' : 'Removed');
     close(job.id);
   };
   // A repeat that is not one after all: the words stay on the other record and get a task of their own.
