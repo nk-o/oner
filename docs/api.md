@@ -422,7 +422,6 @@ such a field is `null`. A repository without a role has the role `""`.
 | `propose_changes`, only in Oner Cloud | `{ operation, project, executor, decider?, items }`, up to 100 `{ record, changes, reason, news? }`. `decider` names a member who sees the project and every record a change names, the caller by default. `changes` takes `title`, `status`, `kind`, `bucket`, `priority`, `plan`, `parentId` as in `edit_record`. A new proposal replaces the open one on that record. Answers `{ proposed, skipped: [{ record, why }] }`, skipping changes already in place or rejected before without anything new in `news`. Retrying the operation returns the same answer. |
 | `edit_sections` | `{ id, sections }`. |
 | `order_documents` | `{ id, places }`. |
-| `list_tasks`, only in Oner Cloud | Lines of `{ id, project, repo, outcome?, goal, next?, disposition, attempt?, closed?, updatedAt }`: `attempt` is the state of the latest one, `closed` the day. |
 
 In Oner Cloud `find_project`, `read_project` and `brief.project` add `map`, top names by id, when
 there is a map. `start_work` also gives `parts` with each placed part's `id`, `path`, `what`, `course`,
