@@ -1711,6 +1711,45 @@ test('a record only this person sees carries a lock, and who sees it changes fro
   await page.locator('#results [title="Only you can see it"]').waitFor();
 });
 
+test('Undo of a new team task or of a note made one leaves it to its member, and Redo shows it again', chromiumTest, async t => {
+  const scope = 'a'.repeat(64), project = 'team:' + scope + ':p-1';
+  const data = { cloud: 'signed_in', items: [], notes: [{ id: 'n-1', text: 'Call the bank', done: false, createdAt: '2026-11-01T10:00:00.000Z', scope }],
+    projects: [{ id: project, name: 'Themes', scope, shared: true, members: null, sections: [] }], people: [], projectAliases: {},
+    workspaces: { [scope]: { name: 'Team', version: 'v1', people: ['Rae', 'Ben'], members: [{ id: 'm-1', name: 'Rae' }, { id: 'm-2', name: 'Ben' }], memberId: 'm-1', owner: 'm-2', writer: 'Rae', avatars: {} } } };
+  const page = await projectsPage(t, data);
+  await page.route('**/api/projects', route => {
+    if (route.request().method() !== 'POST') return route.fulfill({ json: { me: 'Rae', ...data } });
+    const { action, uuid, id, title, changes, remove, add, text } = route.request().postDataJSON();
+    if (action === 'create') data.items.push({ id: 'T-' + data.items.length, uuid, title, project, scope, shared: true, kind: 'task', bucket: 'work', status: 'To do', description: '', comments: [], visibleTo: null, canHide: true });
+    if (action === 'edit') data.items = data.items.map(i => i.uuid === uuid ? { ...i, ...changes } : i);
+    if (action === 'note' && remove) data.notes = data.notes.filter(n => n.id !== id);
+    if (action === 'note' && add) data.notes.push({ id, text, done: false, createdAt: '2026-11-01T10:00:00.000Z', scope });
+    return route.fulfill({ json: uuid ? { uuid } : { id } });
+  });
+  await page.goto(origin + '?project=' + project + '&tab=backlog');
+  const button = name => page.getByRole('button', { name, exact: true });
+  const seen = async (title, expected) => {
+    const now = () => { const i = data.items.find(i => i.title === title); return i && [i.status, i.bucket, i.visibleTo]; };
+    for (let i = 0; i < 100 && JSON.stringify(now()) !== JSON.stringify(expected); i++) await page.waitForTimeout(20);
+    assert.deepEqual(now(), expected);
+  };
+  const back = async title => {
+    await seen(title, ['To do', 'work', null]);
+    await button('Undo').click();
+    await seen(title, ['Canceled', 'archive', 'me']);
+    await button('Redo').click();
+    await seen(title, ['To do', 'work', null]);
+  };
+  const input = page.getByRole('textbox', { name: 'New record' });
+  await input.fill('Update the guide');
+  await input.press('Enter');
+  await back('Update the guide');
+  await button('Notes').click();
+  await page.locator('.o-notes li').hover();
+  await button('Make a task: Call the bank').click();
+  await back('Call the bank');
+});
+
 test('work is given only to people who see it, and whoever had it keeps their name on it', chromiumTest, async t => {
   const scope = 'a'.repeat(64), [everyone, some] = ['p-1', 'p-2'].map(id => 'team:' + scope + ':' + id);
   const task = (n, project, more) => ({ id: 'T-' + n, uuid: 'u-' + n, title: 'Task ' + n, project, scope, shared: true, kind: 'task', bucket: 'work', status: 'To do', description: '', comments: [], assignee: null, visibleTo: null, ...more });
