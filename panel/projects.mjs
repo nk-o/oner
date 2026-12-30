@@ -254,13 +254,16 @@ function regroup({ project, group: id }, local, available) {
 // Adds, changes or, with null, removes entries of a project, each by its name.
 const merged = (old, given) => Object.fromEntries(Object.entries({ ...old, ...given }).filter(([, value]) => value !== null));
 
+export const ruleOf = ({ rules = {} }, name) => Object.hasOwn(rules, name) ? rules[name] : null;
+
 // What a project uses, its rules for agents and its repositories, one entry at a time.
-function amend(project, { uses = {}, rules = {}, repos = {} }, available) {
+function amend(project, { uses = {}, rules = {}, repos = {}, before }, available) {
   const invalid = error => ({ status: 400, reason: 'invalid', error });
   if (Object.entries(uses).some(([id, note]) => note !== null && (id === project.id || !available.has(id) || typeof note !== 'string' || note.length > 200))) {
     return invalid('Choose another project of this computer, and say what it is for in up to 200 characters.');
   }
   if (!Object.values(rules).every(rule => rule === null || isRule(rule))) return invalid('Give the rule some text.');
+  if (Object.entries(before?.rules ?? {}).some(([name, rule]) => !isDeepStrictEqual(ruleOf(project, name), rule))) return changed;
   const named = Object.entries(repos).map(([name, repo]) => [repo === null ? name : repositoryName(name), repo && { role: String(repo.role ?? project.repos?.[repositoryName(name)]?.role ?? '').trim().slice(0, 100) }]);
   if (named.some(([name]) => !name)) return invalid('Give a repository such as github.com/owner/name.');
   if (Object.keys(uses).length) project.uses = merged(project.uses, uses);

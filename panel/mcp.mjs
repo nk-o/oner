@@ -7,7 +7,7 @@ import { createInterface } from 'node:readline';
 import { buckets, closed, isDocument, kinds, priorities, priorityLevel, repositoryName, searchWords, statuses, titleFirst } from '../ui/project-model.mjs';
 import { bestMatches } from './find-work.mjs';
 import { fileIn, openMedia, readUpload } from './project-media.mjs';
-import { attachMedia, endWork, mediaFile, projects as local, startWork } from './projects.mjs';
+import { attachMedia, endWork, mediaFile, projects as local, ruleOf, startWork } from './projects.mjs';
 import { answer, renewWork, reportWork, workTtlMs } from './work-sessions.mjs';
 
 const versions = ['2025-11-25', '2025-06-18', '2025-03-26', '2024-11-05'];
@@ -24,6 +24,7 @@ const fields = {
 const operation = string('Optional. Send the same UUID again to retry a write that applies once');
 const object = (properties, required = []) => ({ type: 'object', properties, required, additionalProperties: false });
 
+const ruleInput = { ...object({ text: string('What to do'), when: string('When it applies'), roles: { type: 'array', items: { type: 'string' } }, mandatory: { type: 'boolean' }, decision: string('Who decided it') }, ['text']), type: ['object', 'null'] };
 const choices = { type: 'array', minItems: 1, maxItems: 6, items: object({ label: string('The answer'),
   status: string('The status the record takes when a person picks this answer', { enum: statuses }) }, ['label']) };
 const outcomes = ['done', 'paused', 'stopped'];
@@ -70,6 +71,32 @@ function detail(state, id) {
     group: group ? { id: group.id, name: group.name, purpose: group.description, rules: group.rules } : null, people: state.people, me: state.me,
     open: state.items.filter(item => item.project === id && current(item)).length });
 }
+
+// What find_work gives of a project's rules, in characters. The mandatory ones come first while they
+// fit, and `moreRules` tells of those left out.
+const rulesBudget = 8_000;
+function withRules({ id, name, rules = {}, group }) {
+  const all = [rules, group?.rules ?? {}].flatMap(from => Object.entries(from).map(([key, rule]) => ({ from, key, rule })));
+  let left = rulesBudget - (group?.purpose?.length ?? 0);
+  const shown = all.toSorted((a, b) => Number(b.rule.mandatory ?? false) - Number(a.rule.mandatory ?? false)).filter(({ key, rule }) => {
+    const size = JSON.stringify([key, rule]).length;
+    if (size > left) return false;
+    left -= size;
+    return true;
+  });
+  const rest = all.filter(one => !shown.includes(one)), mandatory = rest.filter(({ rule }) => rule.mandatory).length;
+  const of = from => Object.fromEntries(shown.filter(one => one.from === from).map(({ key, rule }) => [key, rule]));
+  return cleanFields({ id, name, rules: of(rules), group: group && { ...group, rules: group.rules && of(group.rules) },
+    moreRules: rest.length ? `${rest.length} of ${all.length} rules left out${mandatory ? `, ${mandatory} of them mandatory` : ''}; read_project with id: "${id}" gives them all` : null });
+}
+
+// The limits of Oner Cloud, so a project with the rule can move there.
+const isText = (value, max) => value === undefined || typeof value === 'string' && value.length <= max;
+const isRuleInput = rule => typeof rule?.text === 'string' && rule.text.trim() && isText(rule.text, 10_000) && isText(rule.when, 1000) && isText(rule.decision, 200) &&
+  (rule.mandatory === undefined || typeof rule.mandatory === 'boolean') && (rule.roles === undefined || Array.isArray(rule.roles) && rule.roles.every(role => isText(role, 100)));
+
+// All a rule says, to compare two: a field left out says the same as an empty one.
+const said = rule => rule && JSON.stringify([rule.text, rule.when ?? '', rule.roles ?? [], rule.mandatory ?? false, rule.decision ?? '']);
 
 function record(state, id) {
   const found = state.items.filter(item => item.uuid === id || item.id === id);
@@ -126,6 +153,25 @@ const tools = {
         before: { name: before.name, description: before.description ?? '' } }) }));
     },
   },
+  edit_rule: {
+    summary: "Add, change or remove one rule of a project; the others stay as they are. To add one, give `rule`. To change or remove one, also give its `name` and, as `before`, what it says now: when that no longer matches, nothing changes and the current rule comes back. A rule of the project's group changes in the app",
+    input: object({ id: string("The project's id"), operation, name: string("The rule's key in `rules`; a new rule gets one when you leave it out", { minLength: 1, maxLength: 100 }),
+      before: { ...ruleInput, description: 'The whole rule as you read it; leave it out for a new one' },
+      rule: { ...ruleInput, description: 'The whole rule as it should be, where a field left out is gone; null removes it. `when` says when it applies, and `decision` who decided it, in their words, and the date' } }, ['id', 'rule']),
+    run: ({ id, operation: op = randomUUID(), name, before = null, rule }) => {
+      const kept = project(local(), id);
+      if (id === 'personal') refuse('Personal is built in and has no rules.');
+      if (rule !== null && !isRuleInput(rule)) refuse('Give `rule` as { text, when?, roles?, mandatory?, decision? }, with text up to 10,000 characters, when up to 1,000 and decision up to 200, or null to remove it.');
+      if (name === undefined && (before || !rule)) refuse('Say in name which rule to change or remove.');
+      // From the operation, so a retry adds the rule once.
+      const key = name ?? 'r-' + op.replaceAll('-', '').slice(0, 10).toLowerCase(), now = ruleOf(kept, key);
+      // A retry, or someone made the same change.
+      if (said(now) === said(rule)) return { id, name: key };
+      if (said(now) !== said(before)) refuse(now ? `Rule ${key} says something else than your before. If your change still holds, send the current rule as before. Current: ${JSON.stringify(now)}` : `This project has no rule ${key} now. A rule of its group changes in the app.`);
+      written(local({ action: 'project', operation: op, id, rules: { [key]: rule }, before: { rules: { [key]: now } } }));
+      return { id, name: key };
+    },
+  },
   edit_sections: {
     summary: "Add, order, rename or delete the sections of a project's documents. `sections` is the whole list in its new order, and `renamed` says what became of each one it leaves out. To move a document, change its groupTitle with edit_record",
     input: object({ id: string('Project id'), sections: { type: 'array', items: { type: 'string' }, maxItems: 100 },
@@ -145,7 +191,7 @@ const tools = {
     },
   },
   find_work: {
-    summary: 'Find the record a request is about. Call it once before you start work a person asked for in a chat, so work Oner already tracks does not stay open there. `open` holds the closest open records and `done` those finished in the last 30 days, the closest first; they only share words with yours, so judge by title and `about`. When one is the same work, take it with start_work; when none is, go on without a record',
+    summary: 'Find the record a request is about. Call it once before you start work a person asked for in a chat, so work Oner already tracks does not stay open there. `open` holds the closest open records and `done` those finished in the last 30 days, the closest first; they only share words with yours, so judge by title and `about`. When one is the same work, take it with start_work; when none is, go on without a record. `project` holds the rules to follow either way, its own and those of its group',
     input: object({ about: string('What the work is, in ten to thirty words: the screen, feature or error by name, in English and in the language the records are written in'),
       repository: string('Where the work happens, such as github.com/owner/name. One no project has searches them all'), project: string("A project's id, to search it alone") }, ['about']),
     run: ({ about, repository, project: asked }) => {
@@ -156,7 +202,7 @@ const tools = {
       const items = state.items.filter(item => (!id || item.project === id) && !item.agentActivity);
       const lines = (found, limit) => bestMatches(about, found, limit).map(({ id: ref, title, kind, status, project: home, working, description }) => ({
         id: ref, title, kind, status, project: id ? null : home, working: working?.executor, about: (description ?? '').replace(/\s+/g, ' ').trim().slice(0, 200) }));
-      return { project: owner ? { id, name: owner.name } : null, open: lines(items.filter(item => !closed(item) && item.bucket !== 'archive'), 6),
+      return { project: owner ? withRules(detail(state, id)) : null, open: lines(items.filter(item => !closed(item) && item.bucket !== 'archive'), 6),
         // Most finished work is archived within days, and is still finished work.
         done: lines(items.filter(item => item.status === 'Done' && item.closedAt > since), 3) };
     },
@@ -309,7 +355,7 @@ export function handle(message) {
       protocolVersion: versions.includes(asked) ? asked : versions[0],
       capabilities: { tools: {} },
       serverInfo: { name: 'oner-local', version: '1' },
-      instructions: 'Oner local projects on this computer. Before you start work a person asked for in a chat, call find_work once: when a record of that work is already here, take it with start_work and close it with end_work; when there is none, go on without one. A record\'s images and videos open with read_file; look at them before working on the record. Team projects are in Oner Cloud\'s MCP server.',
+      instructions: 'Oner local projects on this computer. Before you start work a person asked for in a chat, call find_work once: when a record of that work is already here, take it with start_work and close it with end_work; when there is none, go on without one. Follow the rules its answer gives for the project in both cases. A record\'s images and videos open with read_file; look at them before working on the record. Team projects are in Oner Cloud\'s MCP server.',
     });
   }
   if (method === 'ping') return reply({});
