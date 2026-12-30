@@ -70,7 +70,8 @@ test('an agent sees only open records in projects the person can write to, and i
     assert.doesNotMatch(stdin, /Finished work|Someone else|Not mine/);
     // The agent gets no tools and an empty folder of its own, which is gone afterwards.
     assert.ok(agent === 'claude' ? args[args.indexOf('--tools') + 1] === '' && args.includes('--safe-mode') :
-      args[args.indexOf('--sandbox') + 1] === 'read-only' && args.includes('features.shell_tool=false'));
+      args[args.indexOf('--sandbox') + 1] === 'read-only' &&
+      ['features.shell_tool=false', 'features.view_image=false', 'web_search="disabled"', 'project_doc_max_bytes=0'].every(set => args.includes(set)));
     assert.ok(!readdirSync(tmpdir()).includes(cwd.split('/').at(-1)));
   }
   assert.deepEqual(installedAgents(), ['claude', 'codex']);
