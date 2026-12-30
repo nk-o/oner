@@ -911,7 +911,7 @@ function useDeskState() {
         },
       };
     };
-    track('Added to the backlog · ' + title, gone, convert(true), convert(false), {href: recordPath(ref)});
+    track('Added to the backlog' + (place.project === project.id ? '' : ' in ' + project.name) + ' · ' + title, gone, convert(true), convert(false), {href: recordPath(ref)});
     try { await gone; return Number(removed); } catch (error) { dropped.current.delete(note.id); failed(error); return 0; }
   }
 

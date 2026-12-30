@@ -51,6 +51,8 @@ test('notes share record history and redoing a conversion reopens the same task'
     await until(() => notes().length === 1);
   };
   await convert();
+  // The note picks its project by a name in its text, so the notice says where the task went.
+  await page.locator('.o-toast', { hasText: 'Added to the backlog in Garden · Order a rake' }).waitFor();
   const tasks = () => projects().items.filter(i => i.title === 'Order a rake');
   const task = tasks()[0].uuid;
   await button('Undo').click();
