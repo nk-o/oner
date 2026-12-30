@@ -74,6 +74,10 @@ const edited = (item: RecordItem, values: Values): RecordItem => ({...item, ...(
 const withItems = (data: Snapshot, next: Map<string, (i: RecordItem) => RecordItem>): Snapshot =>
   ({...data, items: data.items.map(i => next.get(recordKey(i))?.(i) ?? i)});
 
+// Undo of a new record takes its words back from the people of a team project too, unless someone has it to do by now.
+export const takenBack = ({scope, visibleTo, assignee}: Pick<RecordItem, 'scope' | 'visibleTo' | 'assignee'>): Values =>
+  ({status: 'Canceled', bucket: 'archive', ...(scope && !visibleTo && !assignee && {visibleTo: 'me'})});
+
 const partial = (done: Edit[]) => done.length === 1 ? 'Changed · ' + done[0].item.title : done.length + ' records changed';
 
 function changesFor(list: RecordItem[], values: Values | ((i: RecordItem) => Values)): Edit[] {
@@ -662,7 +666,7 @@ function useDeskState() {
     }, true);
     if (draft || parentId) {
       const text = parentId ? 'Subtask added' : (next ? 'Added to Next' : isDocument(kind) ? 'Added to documents' : 'Added to the backlog') + (place.project ? '' : ' in ' + target.name);
-      const added = [{item, before: {status: 'Canceled', bucket: 'archive'}, changes: {status: item.status, bucket: item.bucket}}];
+      const added = [{item, before: takenBack(item), changes: {status: item.status, bucket: item.bucket, ...(scope && !visibleTo && {visibleTo: null})}}];
       remember(text + ' · ' + title, added, saving.then(() => ({done: added, problem})), recordPath({uuid, scope}), draft);
     }
     await saving;
@@ -875,7 +879,7 @@ function useDeskState() {
         if (!said.current?.pending) failed(error);
       }
     }, true);
-    const active = {status: 'To do', bucket: 'work'}, hidden = {status: 'Canceled', bucket: 'archive'};
+    const active = {status: 'To do', bucket: 'work', ...(ref.scope && {visibleTo: null})}, hidden = takenBack(ref);
     const convert = (undo: boolean): Replay => {
       const changes = undo ? hidden : active, before = undo ? active : hidden, notes = undo ? back : drop;
       let started = false;
@@ -888,7 +892,7 @@ function useDeskState() {
             removed = !data.notes?.some(n => sameNote(n, note));
             uncertain = false;
           }
-          let moved = started && task.status === changes.status && task.bucket === changes.bucket;
+          let moved = started && Object.entries(changes).every(([key, value]) => stored(task, key) === value);
           const move = async () => {
             if (moved) return;
             started = true;

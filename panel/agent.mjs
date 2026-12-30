@@ -73,7 +73,7 @@ function brief(data, here) {
 
 const refusal = (error, reason) => Object.assign(new Error(error), { reason });
 
-// Runs the program without its tools in an empty folder, so nothing in a task's text can reach a file.
+// Runs the program in an empty folder without the tools that reach a file or the web. The prompt is all it is told.
 async function ask(name, prompt, signal) {
   await searched;
   const program = find(name);
@@ -81,10 +81,11 @@ async function ask(name, prompt, signal) {
   const folder = mkdtempSync(join(tmpdir(), 'oner-agent-')), answer = join(folder, 'answer.json');
   const shape = JSON.stringify(schema);
   writeFileSync(join(folder, 'schema.json'), shape);
-  const off = ['shell_tool', 'unified_exec', 'apps', 'plugins', 'browser_use', 'computer_use', 'image_generation'];
+  const off = ['shell_tool', 'unified_exec', 'apps', 'plugins', 'browser_use', 'computer_use', 'image_generation', 'view_image'];
   const args = name === 'claude' ?
     ['-p', '--output-format', 'json', '--json-schema', shape, '--tools', '', '--safe-mode', '--no-session-persistence', '--model', 'sonnet'] :
     ['exec', '--sandbox', 'read-only', '--skip-git-repo-check', '--ephemeral', '--ignore-user-config', ...off.flatMap(f => ['-c', `features.${f}=false`]),
+      '-c', 'web_search="disabled"', '-c', 'project_doc_max_bytes=0',
       '--output-schema', join(folder, 'schema.json'), '--output-last-message', answer, '-'];
   try {
     const { code, out, err } = await new Promise((resolve, reject) => {
