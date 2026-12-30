@@ -561,17 +561,27 @@ export function endWork({ id, client, outcome, result, question }) {
 }
 
 // Hides a project's records once Oner Cloud holds them. A retry adds the records it moved.
-export function markMoved(project, team, records) {
+export function markMoved(project, team, records, id) {
   const root = workFolder(workspaceRoot());
   const { raw, changes } = readChanges(root);
   changes.moved ??= {};
   const known = changes.moved[project]?.records ?? [];
   changes.moved[project] = { project: team, records: [...new Set([...known, ...records])], movedAt: new Date().toISOString() };
+  delete changes.sending?.[id];
   return saveLocal(root, raw, changes);
 }
 
 // The team project that the last finished move of a project went to.
 export const movedTo = project => readChanges(workFolder(workspaceRoot())).changes.moved?.[project]?.project;
+
+// What a move that has not finished sends, under the id of its cloud project, so the next one knows what went there.
+export const sending = id => readChanges(workFolder(workspaceRoot())).changes.sending?.[id] ?? [];
+export function keepSending(id, records) {
+  const root = workFolder(workspaceRoot());
+  const { raw, changes } = readChanges(root);
+  changes.sending = { ...changes.sending, [id]: records };
+  return saveLocal(root, raw, changes);
+}
 
 // The move id kept for a key (cloud, member and local project), so a repeated move by the same account goes on.
 export const moveId = key => readChanges(workFolder(workspaceRoot())).changes.moveIds?.[key];

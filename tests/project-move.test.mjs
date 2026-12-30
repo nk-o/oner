@@ -126,6 +126,27 @@ test('a record renamed back between stopped moves arrives with its last name', a
   assert.equal((await state()).records[uuid].title, 'Two');
 });
 
+test('a record that went to another project between two moves stays its member\'s own in the cloud', async () => {
+  const { body: { id: home } } = await post('/api/projects', { action: 'project', operation: randomUUID(), name: 'Home', description: '' });
+  const uuid = await add('Goes home'), stays = await add('Stays');
+  await add('Not yet');
+  await at('Not yet', 'stop');
+  assert.equal((await send()).status, 500);
+  assert.equal((await post('/api/projects', { action: 'edit', uuid, project: 'personal', before: { project: 'personal' }, changes: { project: home } })).status, 200);
+  await at('', '');
+  // Its new project may move to the cloud first.
+  assert.equal((await post('/api/projects', { action: 'move', operation: randomUUID(), project: home, team: version })).status, 200);
+  await move();
+  const { records } = await state();
+  assert.equal(records[uuid].visibleTo, 'me');
+  assert.equal(records[stays].visibleTo, null);
+  // Shown there by its member since, it stays shown.
+  await fetch(`${cloudUrl}/__record`, { method: 'POST', body: JSON.stringify({ uuid, visibleTo: null }) });
+  await add('Later');
+  await move();
+  assert.equal((await state()).records[uuid].visibleTo, null);
+});
+
 test('a move ends when another account signs in, and sends that account nothing', async () => {
   const file = join(home, '.oner', 'cloud', 'session.json'), session = readFileSync(file, 'utf8');
   await add('Mine alone');

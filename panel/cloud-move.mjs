@@ -9,7 +9,7 @@ import { accountVersion, cloudScope, refusal, teamId } from './cloud-projects.mj
 import { homeBucket, isMedia, kinds, priorityLevel, statuses } from '../ui/project-model.mjs';
 import { projectImage } from './project-images.mjs';
 import { mediaTypes } from './project-media.mjs';
-import { localProject, markMoved, mediaBytes, movedTo, moveId, projects, renewMoveId } from './projects.mjs';
+import { keepSending, localProject, markMoved, mediaBytes, movedTo, moveId, projects, renewMoveId, sending } from './projects.mjs';
 import { present } from './project-storage.mjs';
 
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
@@ -88,9 +88,19 @@ export async function moveProject(body) {
       const response = await fileRequest('POST', `${path}/logo?name=logo.png`, { headers: { ...onlyMine, 'content-type': 'image/png' }, body: logo });
       if (!response.ok) throw new CloudRefusal((await response.json().catch(() => null))?.error?.message ?? 'Oner Cloud refused the logo.', { status: response.status });
     }
-    // A move that stopped before may have left sections there that are gone here since. Each document
-    // then names its own again, also an archived one. After a finished move the person arranges the
-    // sections there, and a document that comes later brings its own.
+    // A move that stopped before may have sent a record that went to another project here since.
+    // It stays the member's own there, also once other people see the project. Oner Cloud answers 400
+    // when someone else has it to do by now, and then the member has shown it already.
+    const here = local.items.filter(item => item.project === project.id).map(item => item.uuid);
+    for (const left of sending(own()).filter(id => !here.includes(id))) for (const id of [...uuid.test(left) ? [left] : [], own('record', left)]) {
+      const found = await api('GET', `/api/records/${id}`, { headers: onlyMine }).catch(unless(404));
+      if (found?.project !== cloud.id || found.visibleTo !== null || !await isMe(found.createdBy)) continue;
+      await write('PATCH', `/api/records/${id}`, { operation: randomUUID(), before: { visibleTo: null }, changes: { visibleTo: 'me' } }).catch(unless(400, 409));
+    }
+    if (!keepSending(own(), here)) return { status: 409, error: 'Changed in another tab. Reload and move the project again.' };
+    // It may have left sections there that are gone here since, too. Each document then names its own
+    // again, also an archived one. After a finished move the person arranges the sections there, and
+    // a document that comes later brings its own.
     if (cloud.sections && movedTo(project.id) !== teamId(cloud.id)) {
       const sections = [...new Set(project.sections.map(sectionName))];
       const renamed = Object.fromEntries(cloud.sections.filter(name => !sections.includes(name)).map(name => [name, null]));
@@ -170,7 +180,7 @@ export async function moveProject(body) {
       return { status: 409, reason: 'conflict', error: 'This project changed during the move. Move it again to send the changes.' };
     }
     const left = now.items.filter(item => item.project === project.id).map(item => item.uuid);
-    if (!markMoved(project.id, teamId(cloud.id), left)) {
+    if (!markMoved(project.id, teamId(cloud.id), left, own())) {
       return { status: 409, error: 'Changed in another tab. Reload and move the project again.' };
     }
     return { id: teamId(cloud.id), records: records.length };
