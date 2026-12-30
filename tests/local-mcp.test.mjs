@@ -111,6 +111,7 @@ test('an agent works on local projects over MCP, and the app reads the same reco
     { id: project, name: 'Garden', rules: own.rules, group: { id: group, name: 'Home', purpose: 'Outside work', rules } });
   assert.deepEqual((await call('read_project', { id: project })).group, { id: group, name: 'Home', purpose: 'Outside work', rules });
   assert.deepEqual((await call('list_projects', {})).projects.map(p => p.group), [undefined, 'Home', undefined]);
+  assert.match((await call('edit_rule', { id: project, name: 'water', before: rules.water, rule: null })).error, /its group/);
   const { brief } = await call('start_work', { id: owned.operation, executor: 'Codex · GPT-5.6' });
   assert.deepEqual(brief.project, await call('read_project', { id: project }));
   assert.deepEqual(brief.record, await call('read_record', { id: owned.operation }));

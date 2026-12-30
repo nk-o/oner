@@ -159,15 +159,16 @@ const tools = {
       before: { ...ruleInput, description: 'The whole rule as you read it; leave it out for a new one' },
       rule: { ...ruleInput, description: 'The whole rule as it should be, where a field left out is gone; null removes it. `when` says when it applies, and `decision` who decided it, in their words, and the date' } }, ['id', 'rule']),
     run: ({ id, operation: op = randomUUID(), name, before = null, rule }) => {
-      const kept = project(local(), id);
+      const state = local(), kept = project(state, id);
       if (id === 'personal') refuse('Personal is built in and has no rules.');
       if (rule !== null && !isRuleInput(rule)) refuse('Give `rule` as { text, when?, roles?, mandatory?, decision? }, with text up to 10,000 characters, when up to 1,000 and decision up to 200, or null to remove it.');
       if (name === undefined && (before || !rule)) refuse('Say in name which rule to change or remove.');
       // From the operation, so a retry adds the rule once.
       const key = name ?? 'r-' + op.replaceAll('-', '').slice(0, 10).toLowerCase(), now = ruleOf(kept, key);
-      // A retry, or someone made the same change.
-      if (said(now) === said(rule)) return { id, name: key };
-      if (said(now) !== said(before)) refuse(now ? `Rule ${key} says something else than your before. If your change still holds, send the current rule as before. Current: ${JSON.stringify(now)}` : `This project has no rule ${key} now. A rule of its group changes in the app.`);
+      // A retry, or someone made the same change. A rule of the group would still hold, though.
+      const shared = !rule && !now && Object.hasOwn(state.groups.find(g => g.id === kept.group)?.rules ?? {}, key);
+      if (said(now) === said(rule) && !shared) return { id, name: key };
+      if (shared || said(now) !== said(before)) refuse(now ? `Rule ${key} says something else than your before. If your change still holds, send the current rule as before. Current: ${JSON.stringify(now)}` : `This project has no rule ${key} now. A rule of its group changes in the app.`);
       written(local({ action: 'project', operation: op, id, rules: { [key]: rule }, before: { rules: { [key]: now } } }));
       return { id, name: key };
     },
