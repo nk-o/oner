@@ -346,14 +346,49 @@ test('a repository of a team names its project in Amp, and each change of it can
   await button('Remove').click();
   await travel();
   assert.deepEqual(said(), [['Tools', 'orchard/tools']]);
-  // Start knows no other hosts, and hands a task of this computer to no agent elsewhere.
+  // Somebody else changes one line while the form is open, and only the other one is saved.
+  const role = page.getByLabel('What it holds'), theirs = change => { Object.assign(project.links[0], change); return page.evaluate(() => dispatchEvent(new Event('focus'))); };
+  await button('Edit ' + repo).click();
+  await theirs({ role: 'Spades' });
+  await field.fill('orchard/spades');
+  await button('Save').click();
+  await role.waitFor({ state: 'detached' });
+  assert.deepEqual([sent.at(-1), said()], [{ amp: 'orchard/spades' }, [['Spades', 'orchard/spades']]]);
+  await button('Edit ' + repo).click();
+  await theirs({ amp: 'orchard/hoes' });
+  await role.fill('Hoes');
+  await button('Save').click();
+  await role.waitFor({ state: 'detached' });
+  assert.deepEqual([sent.at(-1), said()], [{ role: 'Hoes' }, [['Hoes', 'orchard/hoes']]]);
+  // Undo of an addition takes nothing away that somebody else gave it since.
+  await button('Edit ' + repo).click();
+  await button('Remove').click();
+  await button('Undo').waitFor();
   await button('Add a repository').click();
-  await field.waitFor();
-  await page.getByLabel('Repository', { exact: true }).fill('gitlab.com/acme/seeds');
-  await field.waitFor({ state: 'detached' });
+  const address = page.getByLabel('Repository', { exact: true });
+  await address.fill(repo);
+  await button('Save').click();
+  await address.waitFor({ state: 'detached' });
+  await page.getByText('Repository added', { exact: true }).waitFor();
+  await theirs({ amp: 'orchard/seeds' });
+  await button('Undo').click();
+  await page.getByText('The projects changed meanwhile.').waitFor();
+  assert.deepEqual(said().map(([, amp]) => amp), ['orchard/seeds']);
+  // Start knows no other hosts, so what was typed for Amp stays out until the address is one of GitHub again.
+  await button('Add a repository').click();
+  await field.fill('orchard/x');
+  await address.fill('gitlab.com/acme/seeds');
+  assert.deepEqual([await field.isDisabled(), await field.inputValue()], [true, '']);
+  await address.fill('www.github.com/acme/seeds');
+  assert.equal(await field.inputValue(), 'orchard/x');
+  await address.fill('gitlab.com/acme/seeds');
+  await button('Save').click();
+  await address.waitFor({ state: 'detached' });
+  assert.deepEqual(sent.at(-1), {});
+  // A task of this computer goes to no agent elsewhere.
   await page.unrouteAll();
   await open('/project/' + garden);
   await button('Add a repository').click();
-  await page.getByLabel('Repository', { exact: true }).waitFor();
+  await address.waitFor();
   assert.equal(await field.count(), 0);
 });

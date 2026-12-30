@@ -49,10 +49,12 @@ type Said = {role?: string; amp?: string};
 export type Repository = Said & {name: string; url?: string};
 export type SaveRepository = (repos: Record<string, Said | null>, raw?: string) => Promise<unknown>;
 export function EditRepository({repo, others, save, close}: {repo?: Repository; others: string[]; save: SaveRepository; close: () => void}) {
-  const [name, setName] = useState(''), [role, setRole] = useState(repo?.role ?? ''), [amp, setAmp] = useState(repo?.amp ?? ''), {busy, error, send} = useSend(), {outdate} = useDesk(), {project} = useProjects();
-  const moved = amp.trim() !== (repo?.amp ?? ''), dirty = !!name || role !== (repo?.role ?? '') || moved, unsaved = dirty ? '' : undefined;
+  // What it said as the form opened. Somebody else may change one line meanwhile, so only the lines changed here are sent.
+  const [was] = useState({role: '', amp: '', ...repo}), [name, setName] = useState(''), [role, setRole] = useState(was.role), [amp, setAmp] = useState(was.amp), {busy, error, send} = useSend(), {outdate} = useDesk(), {project} = useProjects();
+  const dirty = !!name || role !== was.role || amp !== was.amp, unsaved = dirty ? '' : undefined;
   // Start opens Amp for a team's tasks only, and knows the repositories of GitHub.
-  const starts = !!project?.scope && (repo?.name ?? repositoryName(name) ?? 'github.com/').startsWith('github.com/');
+  const starts = !!project?.scope && /^(www\.)?github\.com\//.test(repo?.name ?? repositoryName(name) ?? 'github.com/');
+  const said: Said = {...(role.trim() !== was.role && {role: role.trim()}), ...(starts && amp.trim() !== was.amp && {amp: amp.trim()})};
   // Added once more, a repository would lose what is said about it.
   const put = (value: Said | null) => void send(async () => {
     const typed = repo?.name ?? repositoryName(name) ?? name.trim();
@@ -62,10 +64,11 @@ export function EditRepository({repo, others, save, close}: {repo?: Repository; 
     close();
   });
   const escape = (event: React.KeyboardEvent) => { if (event.key === 'Escape' && !dirty) { event.stopPropagation(); event.preventDefault(); close(); } };
-  return <form className="edit-project" data-dirty={unsaved} data-typed={unsaved} onKeyDown={escape} onSubmit={event => { event.preventDefault(); put({...((repo || role.trim()) && {role: role.trim()}), ...(moved && {amp: amp.trim()})}); }}>
+  return <form className="edit-project" data-dirty={unsaved} data-typed={unsaved} onKeyDown={escape} onSubmit={event => { event.preventDefault(); if (repo && !Object.keys(said).length) close(); else put(said); }}>
     {!repo && <input autoFocus aria-label="Repository" placeholder="github.com/owner/name" maxLength={300} value={name} readOnly={busy} onChange={event => setName(event.target.value)}/>}
     <input autoFocus={!!repo} aria-label="What it holds" placeholder="What it holds, optional" maxLength={100} value={role} readOnly={busy} onChange={event => setRole(event.target.value)}/>
-    {starts && <input aria-label="Project in Amp" placeholder="Project in Amp, such as acme/website" maxLength={200} value={amp} readOnly={busy} onChange={event => setAmp(event.target.value)}/>}
+    {project?.scope && (starts || !repo) && <label className="o-in-amp"><span>Project in Amp</span>
+      <input placeholder={starts ? 'acme/website, optional' : 'Only for GitHub'} maxLength={200} value={starts ? amp : ''} disabled={!starts} readOnly={busy} onChange={event => setAmp(event.target.value)}/></label>}
     <div className="actions">{repo && <button type="button" className="remove-image" disabled={busy} onClick={() => put(null)}>Remove</button>}<button type="button" disabled={busy} onClick={close}>Cancel</button>
       <button type="submit" className="primary" disabled={busy || !repo && !name.trim()}>{busy ? 'Saving…' : 'Save'}</button></div>
     <Refused error={error}/></form>;

@@ -182,7 +182,7 @@ function moveReplay(start: Snapshot, next: Move, reverse: Move): Replay {
   }};
 }
 
-// Only the changed fields, or one entry by its key. An empty note is a link; null means no link.
+// Only the changed fields, or one entry by its key. An empty note is a link; null means no link. Of a repository only the lines the patch gives, or all of them when it goes.
 function fields(p: Project, patch: Said, guidance?: Guidance | null, fresh = false): Said {
   if (patch.uses) {
     const [id] = Object.keys(patch.uses);
@@ -191,7 +191,8 @@ function fields(p: Project, patch: Said, guidance?: Guidance | null, fresh = fal
   if (patch.repos) {
     const [[key, said]] = Object.entries(patch.repos), entry = guidance?.repos.find(r => r.repo === key);
     const repo = fresh && guidance ? entry : p.links?.find(link => link.title === key) ?? entry;
-    return {repos: {[key]: repo ? {role: repo.role ?? '', ...((said ? 'amp' in said : repo.amp) && {amp: repo.amp ?? ''})} : null}};
+    if (!repo) return {repos: {[key]: null}};
+    return {repos: {[key]: said ? Object.fromEntries(Object.keys(said).map(line => [line, repo[line as keyof typeof said] ?? ''])) : {role: repo.role ?? '', ...(repo.amp && {amp: repo.amp})}}};
   }
   if (patch.rules) {
     const [key] = Object.keys(patch.rules), rule = guidance?.rules.find(r => r.key === key);
@@ -209,7 +210,8 @@ function fieldReplay(action: 'project' | 'group', id: string, expected: Said, ne
     // The snapshot omits team rules and can omit a repository that is not a web link. Never fall back to the sidebar cache here.
     const guidance = await load?.();
     if (guidance === null) throw new Error('Could not check the latest changes. Try again.');
-    if (valueOf(fields(current, expected, guidance, true)) !== valueOf(expected)) conflict();
+    // What is about to be written says what to compare: a repository that goes takes every line along.
+    if (valueOf(fields(current, next, guidance, true)) !== valueOf(expected)) conflict();
     const before = !current.scope && action === 'project' && ('name' in next || 'description' in next) ? {name: current.name, description: current.description} : undefined;
     await write(data, {action, id, ...transport(next), before}, id);
     await load?.(true);
@@ -437,7 +439,7 @@ function useShelfState() {
 
   function remember(action: 'project' | 'group', p: Project, said: Said, was: Said, saving: Promise<unknown>, load?: Details['load']) {
     const {id} = p, [key] = Object.keys(said.uses ?? said.repos ?? said.rules ?? {});
-    const after = said.repos?.[key] ? {repos: {[key]: {role: '', ...said.repos[key]}}} :
+    const after = said.repos?.[key] && !was.repos![key] ? {repos: {[key]: {role: '', ...said.repos[key]}}} :
       action === 'project' && p.scope && said.description !== undefined && !said.description.trim() ? {...said, description: ''} : said;
     if (valueOf(was) === valueOf(after)) return;
     const note = !!said.uses && said.uses[key] !== null && was.uses![key] !== null;
