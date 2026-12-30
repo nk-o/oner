@@ -292,7 +292,7 @@ export async function cloudWorkspace(project) {
   try {
     const [p, { tasks }] = await Promise.all([api('GET', `/api/projects/${encodeURIComponent(project)}`), api('GET', '/api/tasks', { query: { project } })]);
     return {
-      purpose: p.purpose ?? '', repos: Object.entries(p.repos).map(([repo, { role }]) => ({ repo, role: role ?? '' })),
+      purpose: p.purpose ?? '', repos: Object.entries(p.repos).map(([repo, { role, amp }]) => ({ repo, role: role ?? '', ...(amp && { amp }) })),
       rules: Object.entries(p.rules).map(([key, rule]) => ({ key, ...rule, mandatory: Boolean(rule.mandatory) })),
       tasks: tasks.filter(task => !task.closed).map(({ repo, goal, next, disposition, attempt }) => ({ repo, goal, next: next ?? undefined,
         status: !attempt || attempt.state === 'done' ? disposition ?? 'queued' : attempt.state })),

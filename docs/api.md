@@ -70,7 +70,7 @@ needs the cookie, answers the text whose SHA-256 the page came with.
 | `GET /project-media/personal/<sha256>.<ext>`, `GET /cloud-files/<key>` | A local or team file, with range requests. |
 | `GET /api/cloud`, `POST /api/cloud {action: login|logout}` | `{ status: signed_in|signed_out|expired, address, member, signing? }`. |
 | `GET /api/workspace` | `{ path }`, where personal data lives. Empty in Oner Cloud. |
-| `GET /api/workspace?project=<team id>` | `{ purpose, repos, rules, tasks }` of a team project. Each rule has its name as `key`. |
+| `GET /api/workspace?project=<team id>` | `{ purpose, repos, rules, tasks }` of a team project. Each rule has its name as `key`, and each repository is `{ repo, role, amp? }`. |
 | `POST /api/agent {agent: claude|codex, text, project?, asked?, answer?}` | Local only. The person's own agent reads `text` with the open records and answers `{ plans }`, below. It saves nothing. |
 | `GET /api/panel` | `{ app: "oner-panel", repo, panelId, pid, revision, outdated }`, so an open page notices a restart. With `?nonce=` it adds `proof`, by which `oner` knows this person's server from a program that holds the port. |
 
@@ -127,9 +127,9 @@ them on this computer. A server from before they existed leaves both out.
 
 `related` lists the projects a project uses, all of its own workspace or of this computer, and `usesFor` says
 what for by their ids, where somebody wrote it. The project that uses another keeps the link; which ones use
-it is read from them. `links` are its repositories as `{ title, url, role? }`. `rules` are a local project's
-own rules for agents by name; those of a team project come with `/api/workspace?project=`. A server from
-before `usesFor` leaves it out.
+it is read from them. `links` are its repositories as `{ title, url, role?, amp? }`; `amp` names the project of
+a team's repository in Amp, such as `acme/website`. `rules` are a local project's own rules for agents by name;
+those of a team project come with `/api/workspace?project=`. A server from before `usesFor` leaves it out.
 
 `groups` holds the groups projects are kept in. A project names its own as `group` and is in one at
 most, of its own workspace or of this computer. In a team there are two kinds. The workspace's groups are
@@ -243,7 +243,7 @@ Changes to `POST /api/projects`:
 | `sections` | `project`, `sections`: every section in its new order, and `renamed`: by the name of each one left out, the section its documents go to or `null` for none. One left out without that, such as a section someone added meanwhile, answers 409 | both |
 | `documents` | `project`, and `places`: a number or `null` by the uuid of a document; the others keep theirs. Without `before`, a document that is not in the project answers 400 and nothing changes | both |
 | `logo`, `avatar` | `project`, or `group` for a group's logo, `image` (base64 PNG) or `null`, `previous`, `operation` | both; an `avatar` in a team is the member's own and takes only `image` |
-| `project` | `operation`, `name`, `description?` creates one, and with `id` it changes either; `before` guards a local one. With `id` it also takes `uses` (a note, which may be empty, by the id of a project it uses), `rules` and `repos` (`{ role? }` by repository, such as `github.com/owner/name`), in a team apart from `name` and `description`: an entry given is added or replaced, `null` removes it and the others stay. A repository given without a `role` keeps the one it has. With `team` and `members` (ids, or `null` for everyone) it creates a team project and answers its `id` | both |
+| `project` | `operation`, `name`, `description?` creates one, and with `id` it changes either; `before` guards a local one. With `id` it also takes `uses` (a note, which may be empty, by the id of a project it uses), `rules` and `repos` (`{ role? }` by repository, such as `github.com/owner/name`), in a team apart from `name` and `description`: an entry given is added or replaced, `null` removes it and the others stay. A repository given without a `role` keeps the one it has. In a team it also takes `amp`, its project in Amp, kept in the same way; an empty one takes it away. With `team` and `members` (ids, or `null` for everyone) it creates a team project and answers its `id` | both |
 | `access` | `team`, `project`, `members`: who may see a team project; the writer always stays | both |
 | `move` | `team`, `project`: copies a personal project to Oner Cloud for the writer only, with its records, comments, files and logo, hides the local copy and answers the team `id`; a retry resumes. When others see the project of an earlier move by now, the records go to a new one. One shared while it moves answers 409 and takes nothing more; the next move sends everything to a new one | local only |
 | `person` | `operation`, `name`, `remove?` | local only |
@@ -371,7 +371,7 @@ and its records answer 404, as hidden ones do. The app sends it with what it mov
 | `GET /api/projects?record=&scope=` with `X-Profile` | `{ item }`, one team record in full, by its id or uuid; `scope` may be left out. An older Oner Cloud answers with the snapshot, and the app's server then reads the record from `?item=`. |
 | `GET /api/projects?comments=1` with `X-Profile` | `{ scope, comments }` as above, without agents' notes and what was said on records the member does not see. An older Oner Cloud answers with the snapshot, and the app's server then has none to give. |
 | `POST /api/projects`, `PATCH /api/projects/{id}` | `{ operation, name, purpose?, members? }` creates, and `{ name?, purpose?, members? }` changes. A `group` there, a group's id or `null`, is how Oner 0.21 moves a project in the member's own list; `POST /api/order` does it now. `members` holds member ids, the writer always among them, or `null` for the whole workspace. A creation repeated with the same `operation` answers the project it made, and 409 when another member made it or when more people see it now than `members` asks for. |
-| `PATCH /api/projects/{id}/entries` | `{ uses?, rules?, repos? }`, each an object by project id, rule name or repository, adds, changes or, with `null`, removes single entries. A repository without a `role` keeps the one it has. Two people changing different ones both keep theirs. A repository another project has answers 409. |
+| `PATCH /api/projects/{id}/entries` | `{ uses?, rules?, repos? }`, each an object by project id, rule name or repository, adds, changes or, with `null`, removes single entries. A repository is `{ role?, amp? }`: `amp` is its project in Amp, such as `acme/website`, or `""` for none, and any other form answers 400. One without a `role` or an `amp` keeps the one it has. Two people changing different ones both keep theirs. A repository another project has answers 409. |
 | `PATCH /api/projects/{id}/sections` | `{ sections, renamed?, before? }`, as the `sections` change above, answers the project with its `sections`. |
 | `PATCH /api/projects/{id}/documents` | `{ places, before? }`, as the `documents` change above. `places` also accepts a document's id; `before` always uses uuids. |
 | `POST /api/projects/{id}/logo?name=logo.png` | A PNG body replaces the logo. |
@@ -406,7 +406,7 @@ database a few rows. A page that is open asks for it every 15 seconds.
 ## MCP answers
 
 Both servers leave out a field that is null, an empty list or an empty object. In `before` of `edit_record`
-such a field is `null`. A repository without a role has the role `""`.
+such a field is `null`. A repository without a role has the role `""`. In Oner Cloud one with a project in Amp names it as `amp`.
 
 | Tool | Answer |
 | --- | --- |

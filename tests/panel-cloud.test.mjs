@@ -239,12 +239,13 @@ test('a project limited to chosen members, and a personal project moved to the c
 
   // What a team project says goes to the cloud one entry at a time, with the ids the cloud knows, and comes back with those of this app.
   const entries = body => inCloud({ action: 'project', id: shop, ...body });
-  assert.equal((await entries({ uses: { [made.body.id]: 'Notes on the launch' }, rules: { ship: { text: 'Ask before a release', mandatory: true } }, repos: { 'example.test/team/theme': { role: 'theme' } } })).status, 200);
+  assert.equal((await entries({ uses: { [made.body.id]: 'Notes on the launch' }, rules: { ship: { text: 'Ask before a release', mandatory: true } }, repos: { 'example.test/team/theme': { role: 'theme', amp: 'team/theme' } } })).status, 200);
   assert.equal((await entries({ description: 'What people buy' })).status, 200);
   assert.deepEqual((({ uses, usesFor, purpose }) => [uses, usesFor, purpose])((await state()).projects[projectSeed.id]), [[diary], { [diary]: 'Notes on the launch' }, 'What people buy']);
   const seen = async () => { const { name, description, related, usesFor, links } = (await read()).projects.find(p => p.id === shop); return [name, description, related, usesFor, links.map(link => link.title)]; };
   assert.deepEqual(await seen(), ['Shop', 'What people buy', [made.body.id], { [made.body.id]: 'Notes on the launch' }, ['example.test/team/shop', 'example.test/team/theme']]);
-  const { rules: said } = await (await fetch(url('/api/workspace?project=' + projectSeed.id))).json();
+  const { rules: said, repos } = await (await fetch(url('/api/workspace?project=' + projectSeed.id))).json();
+  assert.deepEqual(repos, [{ repo: 'example.test/team/shop', role: 'site' }, { repo: 'example.test/team/theme', role: 'theme', amp: 'team/theme' }]);
   assert.deepEqual(said, [{ key: 'ship', text: 'Ask before a release', mandatory: true }]);
   assert.equal((await entries({ uses: { personal: '' } })).status, 400);
   await entries({ uses: { [made.body.id]: null }, rules: { ship: null }, repos: { 'example.test/team/theme': null }, description: 'Storefront' });

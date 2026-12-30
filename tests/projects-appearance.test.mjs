@@ -369,7 +369,7 @@ test('a task starts in the agent and repository the person picked, and says whos
   const at = (holder, executor) => ({ status: 'In progress', working: { holder, executor, since, seenAt: since } });
   const items = [{ title: 'One', url }, { title: 'Two', project: shop }, { title: 'Mine', ...at('Rae', 'Amp · Claude Opus 5.6') }, { title: 'Theirs', ...at('Ben', 'Claude Code · Claude Fable 5.2') },
     { title: 'Finished', status: 'Done' }, { title: 'Asks', status: 'Needs decision', question: { id: 'q', text: 'Which?', choices: [], author: 'Ben', askedAt: since } }].map((item, i) => ({ ...task, id: 'T-' + (i + 1), uuid: 'u-' + (i + 1), ...item }));
-  const projects = [{ ...chatTasks.projects[0], links: [link('gitlab.com/acme/tools'), link('github.com/acme/themes')] }, { ...chatTasks.projects[0], id: shop, name: 'Shop', links: [link('github.com/acme/shop'), link('github.com/acme/cloud')] }];
+  const projects = [{ ...chatTasks.projects[0], links: [link('gitlab.com/acme/tools'), link('github.com/acme/themes')] }, { ...chatTasks.projects[0], id: shop, name: 'Shop', links: [{ ...link('github.com/acme/shop'), amp: 'orchard/shop' }, link('github.com/acme/cloud')] }];
   const messages = items.map((item, i) => ({ id: i + 1, author: 'ben', room: 'general', text: '', task: item.uuid, mentions: [], reactions: {}, createdAt: since }));
   const { page } = await chatsPage(t, body => body.action === 'list' ? { rooms: [{ id: 'general', name: 'General', unread: 0, latest: 6, revision: 1 }] } : { messages, older: false, newer: false }, { items, projects });
   await page.goto(new URL('/chats?room=general', origin).href);
@@ -398,6 +398,11 @@ test('a task starts in the agent and repository the person picked, and says whos
   await menu.getByRole('menuitem', { name: 'acme/cloud' }).click();
   await page.getByRole('menuitem', { name: 'acme/shop' }).click();
   assert.equal((await read(card('Two').getByRole('link', { name: 'Start in Codex' })))[1].originUrl, 'https://github.com/acme/shop.git');
+  // Amp opens in the project named for the repository, and the prompt still says which repository it is.
+  await card('Two').getByRole('button', { name: 'Choose an agent' }).click();
+  const [, { project, prompt: words }] = await read(menu.getByRole('menuitem', { name: 'Amp' }));
+  assert.deepEqual([project, words.split('\n').at(-1)], ['orchard/shop', 'Repository: https://github.com/acme/shop']);
+  await page.keyboard.press('Escape');
   await card('Mine').getByText('Your Amp is working').waitFor();
   await card('Theirs').getByText('Ben’s Claude Code is working').waitFor();
   for (const title of ['Mine', 'Theirs', 'Finished', 'Asks']) assert.equal(await card(title).getByText('Start in').count(), 0, title);

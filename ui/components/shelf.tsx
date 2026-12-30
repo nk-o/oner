@@ -73,7 +73,7 @@ export function toolsOf(group: string, projects: Project[]) {
     .sort((a, b) => b.users - a.users || a.project.name.localeCompare(b.project.name));
 }
 
-type Said = {name?: string; description?: string; uses?: Record<string, string | null>; rules?: Record<string, Rule | null>; repos?: Record<string, {role?: string} | null>};
+type Said = {name?: string; description?: string; uses?: Record<string, string | null>; rules?: Record<string, Rule | null>; repos?: Record<string, {role?: string; amp?: string} | null>};
 const merged = <T,>(old: Record<string, T> | undefined, given: Record<string, T | null> = {}) =>
   Object.fromEntries(Object.entries({...old, ...given}).filter((entry): entry is [string, T] => entry[1] !== null));
 const amended = (p: Project, {uses = {}, rules, repos = {}, ...said}: Said): Project => ({...p, ...said, ...(rules && !p.scope && {rules: merged(p.rules, rules)}),
@@ -189,9 +189,9 @@ function fields(p: Project, patch: Said, guidance?: Guidance | null, fresh = fal
     return {uses: {[id]: p.related?.includes(id) ? p.usesFor?.[id] ?? '' : null}};
   }
   if (patch.repos) {
-    const [key] = Object.keys(patch.repos), entry = guidance?.repos.find(r => r.repo === key);
+    const [[key, said]] = Object.entries(patch.repos), entry = guidance?.repos.find(r => r.repo === key);
     const repo = fresh && guidance ? entry : p.links?.find(link => link.title === key) ?? entry;
-    return {repos: {[key]: repo ? {role: repo.role ?? ''} : null}};
+    return {repos: {[key]: repo ? {role: repo.role ?? '', ...((said ? 'amp' in said : repo.amp) && {amp: repo.amp ?? ''})} : null}};
   }
   if (patch.rules) {
     const [key] = Object.keys(patch.rules), rule = guidance?.rules.find(r => r.key === key);
@@ -437,7 +437,7 @@ function useShelfState() {
 
   function remember(action: 'project' | 'group', p: Project, said: Said, was: Said, saving: Promise<unknown>, load?: Details['load']) {
     const {id} = p, [key] = Object.keys(said.uses ?? said.repos ?? said.rules ?? {});
-    const after = said.repos?.[key] ? {repos: {[key]: {role: said.repos[key].role ?? ''}}} :
+    const after = said.repos?.[key] ? {repos: {[key]: {role: '', ...said.repos[key]}}} :
       action === 'project' && p.scope && said.description !== undefined && !said.description.trim() ? {...said, description: ''} : said;
     if (valueOf(was) === valueOf(after)) return;
     const note = !!said.uses && said.uses[key] !== null && was.uses![key] !== null;

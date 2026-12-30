@@ -45,12 +45,16 @@ export function Note({to, was, drop, save, close}: {to: Project; was: string; dr
     <button type="submit" className="primary" disabled={busy}>{busy ? 'Saving…' : 'Save'}</button><Refused error={error}/></form>;
 }
 
-export type Repository = {name: string; role?: string; url?: string};
-export type SaveRepository = (repos: Record<string, {role?: string} | null>, raw?: string) => Promise<unknown>;
+type Said = {role?: string; amp?: string};
+export type Repository = Said & {name: string; url?: string};
+export type SaveRepository = (repos: Record<string, Said | null>, raw?: string) => Promise<unknown>;
 export function EditRepository({repo, others, save, close}: {repo?: Repository; others: string[]; save: SaveRepository; close: () => void}) {
-  const [name, setName] = useState(''), [role, setRole] = useState(repo?.role ?? ''), {busy, error, send} = useSend(), {outdate} = useDesk(), {project} = useProjects(), dirty = !!name || role !== (repo?.role ?? ''), unsaved = dirty ? '' : undefined;
+  const [name, setName] = useState(''), [role, setRole] = useState(repo?.role ?? ''), [amp, setAmp] = useState(repo?.amp ?? ''), {busy, error, send} = useSend(), {outdate} = useDesk(), {project} = useProjects();
+  const moved = amp.trim() !== (repo?.amp ?? ''), dirty = !!name || role !== (repo?.role ?? '') || moved, unsaved = dirty ? '' : undefined;
+  // Start opens Amp for a team's tasks only, and knows the repositories of GitHub.
+  const starts = !!project?.scope && (repo?.name ?? repositoryName(name) ?? 'github.com/').startsWith('github.com/');
   // Added once more, a repository would lose what is said about it.
-  const put = (value: {role?: string} | null) => void send(async () => {
+  const put = (value: Said | null) => void send(async () => {
     const typed = repo?.name ?? repositoryName(name) ?? name.trim();
     if (!repo && others.includes(typed)) throw new Error('This project already has this repository.');
     // Undo of its removal would put back what was said about it before.
@@ -58,15 +62,16 @@ export function EditRepository({repo, others, save, close}: {repo?: Repository; 
     close();
   });
   const escape = (event: React.KeyboardEvent) => { if (event.key === 'Escape' && !dirty) { event.stopPropagation(); event.preventDefault(); close(); } };
-  return <form className="edit-project" data-dirty={unsaved} data-typed={unsaved} onKeyDown={escape} onSubmit={event => { event.preventDefault(); put(repo || role.trim() ? {role: role.trim()} : {}); }}>
+  return <form className="edit-project" data-dirty={unsaved} data-typed={unsaved} onKeyDown={escape} onSubmit={event => { event.preventDefault(); put({...((repo || role.trim()) && {role: role.trim()}), ...(moved && {amp: amp.trim()})}); }}>
     {!repo && <input autoFocus aria-label="Repository" placeholder="github.com/owner/name" maxLength={300} value={name} readOnly={busy} onChange={event => setName(event.target.value)}/>}
     <input autoFocus={!!repo} aria-label="What it holds" placeholder="What it holds, optional" maxLength={100} value={role} readOnly={busy} onChange={event => setRole(event.target.value)}/>
+    {starts && <input aria-label="Project in Amp" placeholder="Project in Amp, such as acme/website" maxLength={200} value={amp} readOnly={busy} onChange={event => setAmp(event.target.value)}/>}
     <div className="actions">{repo && <button type="button" className="remove-image" disabled={busy} onClick={() => put(null)}>Remove</button>}<button type="button" disabled={busy} onClick={close}>Cancel</button>
       <button type="submit" className="primary" disabled={busy || !repo && !name.trim()}>{busy ? 'Saving…' : 'Save'}</button></div>
     <Refused error={error}/></form>;
 }
 
-export type Guidance = {rules: (Rule & {key: string})[]; repos: {repo: string; role: string}[]; tasks: {goal: string; repo: string; status: string; next?: string}[]};
+export type Guidance = {rules: (Rule & {key: string})[]; repos: {repo: string; role: string; amp?: string}[]; tasks: {goal: string; repo: string; status: string; next?: string}[]};
 // What was read stays for this visit, so the sidebar stands at once when a person comes back to the project. It is kept apart from the sidebar, because an Undo may be pressed once that has gone or stands anew.
 const known = new Map<string, Guidance & {turn: number} | null | undefined>(), turns = new Map<string, number>(), watchers = new Set<() => void>();
 const watch = (tell: () => void) => { watchers.add(tell); return () => { watchers.delete(tell); }; };

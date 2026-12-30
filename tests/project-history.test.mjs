@@ -310,3 +310,50 @@ test('a combined save separates access from Undo, and a failed Cloud refresh can
   assert.equal(link.role, 'Current role');
   await button('Edit ' + repo).waitFor();
 });
+
+test('a repository of a team names its project in Amp, and each change of it can be undone', { skip: !chromium }, async t => {
+  const { page, garden, open, button, travel } = await desk(t, 17843);
+  const scope = 'a'.repeat(64), id = `team:${scope}:p-1234567890`, repo = 'github.com/acme/tools', field = page.getByLabel('Project in Amp');
+  const project = { id, name: 'Orchard', scope, shared: true, members: null, links: [{ title: repo, url: 'https://' + repo, role: 'Tools' }] };
+  const team = { name: 'Farm', version: 'test', writer: 'Alex', people: ['Alex'], avatars: {}, memberId: 'alex', members: [{ id: 'alex', name: 'Alex' }] };
+  const said = () => project.links.map(({ role, amp }) => [role, amp]), sent = [];
+  await page.route(url => url.pathname === '/api/projects', route => {
+    const body = route.request().postDataJSON();
+    if (!body) return route.fulfill({ json: { cloud: 'signed_in', me: 'Alex', projects: [project], items: [], people: [], projectAliases: {}, workspaces: { [scope]: team } } });
+    for (const [title, value] of Object.entries(body.repos)) {
+      sent.push(value);
+      project.links = value ? [{ title, url: 'https://' + title, ...project.links[0], ...value }] : [];
+    }
+    return route.fulfill({ json: { id } });
+  });
+  await page.route('**/api/workspace?*', route => route.fulfill({ json: { repos: project.links.map(({ title, role, amp }) => ({ repo: title, role, amp })), tasks: [], rules: [] } }));
+  await open('/?project=' + id);
+  await button('Edit ' + repo).click();
+  await field.fill(' orchard/tools ');
+  await button('Save').click();
+  await travel();
+  assert.deepEqual(said(), [['Tools', '']]);
+  await travel('Redo');
+  assert.deepEqual(said(), [['Tools', 'orchard/tools']]);
+  // What it holds changes alone, so a name given meanwhile by somebody else stays.
+  await button('Edit ' + repo).click();
+  assert.equal(await field.inputValue(), 'orchard/tools');
+  await page.getByLabel('What it holds').fill('All tools');
+  await button('Save').click();
+  await travel();
+  assert.deepEqual(sent.slice(-2), [{ role: 'All tools' }, { role: 'Tools' }]);
+  await button('Edit ' + repo).click();
+  await button('Remove').click();
+  await travel();
+  assert.deepEqual(said(), [['Tools', 'orchard/tools']]);
+  // Start knows no other hosts, and hands a task of this computer to no agent elsewhere.
+  await button('Add a repository').click();
+  await field.waitFor();
+  await page.getByLabel('Repository', { exact: true }).fill('gitlab.com/acme/seeds');
+  await field.waitFor({ state: 'detached' });
+  await page.unrouteAll();
+  await open('/project/' + garden);
+  await button('Add a repository').click();
+  await page.getByLabel('Repository', { exact: true }).waitFor();
+  assert.equal(await field.count(), 0);
+});

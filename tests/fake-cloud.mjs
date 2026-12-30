@@ -41,7 +41,7 @@ function snapshot(origin, q) {
   const visible = Object.values(state.projects).filter((p) => !p.members || p.members.includes(me.id));
   const projects = visible.map((p) => ({ id: team(p.id), name: p.name, workspace: 'Oner Cloud', scope, shared: true, logo: src(p.logoUrl) ?? null,
     members: p.members ?? null, ...(p.purpose && { description: p.purpose }), ...(homeOf(p) && { group: team(homeOf(p)) }), teamGroup: p.group ? team(p.group) : null, sections: sections(p),
-    ...(Object.keys(p.repos ?? {}).length && { links: Object.entries(p.repos).map(([title, { role }]) => ({ title, url: `https://${title}`, ...(role && { role }) })) }),
+    ...(Object.keys(p.repos ?? {}).length && { links: Object.entries(p.repos).map(([title, { role, amp }]) => ({ title, url: `https://${title}`, ...(role && { role }), ...(amp && { amp }) })) }),
     ...(p.uses?.length && { related: p.uses.map(team), usesFor: Object.fromEntries(Object.entries(p.usesFor ?? {}).map(([id, note]) => [team(id), note])) }) })).sort((a, b) => a.name.localeCompare(b.name));
   const items = Object.values(state.records).filter((r) => visible.some((p) => p.id === r.project)).map((r) => {
     const open = q.scope === scope && q.item === r.uuid;
