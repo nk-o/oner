@@ -95,6 +95,53 @@ test('Today shows only my decisions; arrows, rejection, Undo, acceptance and Esc
   assert.deepEqual(writes[2].accept, ['check:0']);
 });
 
+test('Today lists what agents changed for me; Undo puts one back, unless the task moved on', async t => {
+  for (const width of [1280, 390]) {
+    const context = await browser.newContext({viewport: {width, height: 800}, reducedMotion: 'reduce'});
+    t.after(() => context.close());
+    context.setDefaultTimeout(5000);
+    const writes = [], item = (n, status) => ({uuid: 'item-' + n, title: 'Task ' + n, id: 'P-' + n, project, scope, shared: true, whole: true, description: '', kind: 'task', status, bucket: 'work', comments: []});
+    const items = [item(1, 'Done'), item(2, 'Duplicate'), item(3, 'Done'), item(4, 'Done')];
+    let settled = items.map(({uuid, status}, n) => ({id: 'op:' + n, uuid, project, scope, changes: {status}, before: {status: 'To do'}, reason: 'Merged in https://github.com/acme/web/pull/2' + n,
+      executor: 'Agent · GPT', author: 'Rae', createdAt: new Date().toISOString(), decider: n === 3 ? 'Ari' : 'Rae'}));
+    await context.route('**/*', route => {
+      const req = route.request(), {pathname} = new URL(req.url());
+      if (isPage(pathname)) return route.fulfill({path: 'ui/index.html', contentType: 'text/html'});
+      if (['/app.js','/app.css','/markdown.js','/geist.woff2'].includes(pathname)) return route.fulfill({path: 'ui' + pathname});
+      if (pathname !== '/api/projects') return route.abort();
+      if (req.method() === 'POST') {
+        const body = req.postDataJSON(), [id] = body.undo ?? [], stale = id === 'op:2' ? [id] : [];
+        writes.push(body);
+        if (id && !stale.length) items.find(i => i.uuid === settled.find(p => p.id === id).uuid).status = 'To do';
+        settled = settled.filter(p => p.id !== id);
+        return route.fulfill({json: {stale, uuid: body.uuid}});
+      }
+      return route.fulfill({json: {projects: [{id: project, name: 'Paperlane', scope, shared: true}], items, people: [], me: 'Rae', projectAliases: {}, cloud: 'signed_in', proposals: [], settled,
+        workspaces: {[scope]: {version: 'demo', name: 'Shop', writer: 'Rae', people: ['Rae','Ari'], avatars: {}}}}});
+    });
+    const page = await context.newPage();
+    await page.goto('http://127.0.0.1' + shop);
+    await page.getByRole('button', {name: '3 changed by agents this week'}).click();
+    const dialog = page.getByRole('dialog', {name: /changed by agents/i});
+    await dialog.getByRole('heading', {name: 'Closed as duplicate'}).waitFor();
+    assert.equal(await dialog.getByRole('button', {name: /Accept|Reject/}).count(), 0);
+    if (process.env.SHOTS) await page.screenshot({path: `${process.env.SHOTS}/settled-${width}.png`});
+    await dialog.getByRole('article', {name: 'Task 1'}).focus();
+    await page.keyboard.press('Backspace');
+    await dialog.getByRole('article', {name: 'Task 1'}).getByRole('button', {name: 'Undo'}).click();
+    await page.getByText('Put back · Task 1').last().waitFor();
+    await dialog.getByRole('heading', {name: '2 changed by agents this week'}).waitFor();
+    await dialog.getByRole('article', {name: 'Task 3'}).getByRole('button', {name: 'Undo'}).click();
+    await page.getByText('Changed meanwhile, so nothing was put back.').last().waitFor();
+    assert.deepEqual(writes, [{action: 'decide', team: 'demo', undo: ['op:0']}, {action: 'decide', team: 'demo', undo: ['op:2']}]);
+    assert.deepEqual(items.map(i => i.status), ['To do', 'Duplicate', 'Done', 'Done']);
+    await page.keyboard.press('Escape');
+    await dialog.waitFor({state: 'hidden'});
+    if (process.env.SHOTS) await page.screenshot({path: `${process.env.SHOTS}/settled-line-${width}.png`});
+    await page.getByRole('button', {name: '1 changed by agents this week'}).waitFor();
+  }
+});
+
 test('a group is rejected and brought back together; Backspace on a link rejects nothing', async t => {
   const {page, dialog, writes, items} = await review(t);
   await dialog.getByRole('link', {name: 'Add a basket'}).focus();
