@@ -269,6 +269,37 @@ function amend(project, { uses = {}, rules = {}, repos = {} }, available) {
   return { id: project.id };
 }
 
+// All a rule says, to compare two: a field left out says the same as an empty one.
+const said = rule => rule && JSON.stringify([rule.text, rule.when ?? '', rule.roles ?? [], rule.mandatory ?? false, rule.decision ?? '']);
+
+// The limits of Oner Cloud, so a project with the rule can move there.
+const upTo = (value, max) => value === undefined || typeof value === 'string' && value.length <= max;
+const isWholeRule = rule => isRule(rule) && upTo(rule.when, 1000) && upTo(rule.decision, 200) && (rule.mandatory === undefined || typeof rule.mandatory === 'boolean') &&
+  (rule.roles === undefined || Array.isArray(rule.roles) && rule.roles.length <= 50 && rule.roles.every(role => typeof role === 'string' && role.length <= 100));
+
+// One rule, changed only while it says what `before` does. A change sent again never undoes what came after it.
+function changeRule(body, local, available) {
+  const { operation, project: id, name, before = null, rule } = body, project = local.projects?.find(p => p.id === id);
+  if (!project || !available.has(id)) return missing;
+  if (typeof name !== 'string' || !name || name.length > 100) return { status: 400, reason: 'invalid', error: 'Give the rule a name up to 100 characters.' };
+  if (rule !== null && !isWholeRule(rule)) {
+    return { status: 400, reason: 'invalid', error: 'Give `rule` as { text, when?, roles?, mandatory?, decision? }, with text up to 10,000 characters, when up to 1,000, decision up to 200 and up to 50 roles, or null to remove it.' };
+  }
+  const now = Object.hasOwn(project.rules ?? {}, name) ? project.rules[name] : null;
+  const digest = submissionDigest(body), applied = local.receipts?.[operation];
+  if (applied && applied !== digest) return { status: 409, error: 'Operation already used for a different change.' };
+  const same = said(now) === said(rule);
+  if (applied && same) return { id, name };
+  const refused = error => ({ status: 409, error, ...(now && { conflicts: now }) });
+  if (applied) return refused(`This change was saved before, and rule ${name} was changed or removed since.`);
+  if (!now && (!rule || before)) return refused(`This project has no rule ${name} now. A rule of its group changes in the app.`);
+  if (!same && said(now) !== said(before)) return refused(`Rule ${name} says something else than your before. If your change still holds, send the current rule as before.`);
+  project.rules = merged(project.rules, { [name]: rule });
+  // Also when the rule said so already, or this change sent again would undo a later one.
+  local.receipts = { ...local.receipts, [operation]: digest };
+  return { id, name };
+}
+
 // The sections a project's documents stand in: those the person keeps in `local.sections`, in their order and
 // also empty, then those only a document names, the latest changed first.
 function sectionsOf(project, items, local) {
@@ -352,6 +383,7 @@ function organize(body, local, roster, available) {
   if (!requestId(operation)) return { status: 400, reason: 'invalid', error: 'Invalid submitted change.' };
   if (action === 'group') return organizeGroup(body, local, available);
   if (action === 'regroup') return regroup(body, local, available);
+  if (action === 'rule') return changeRule(body, local, available);
   if (action === 'project') {
     const { id } = body, project = id === undefined ? undefined : (local.projects ?? []).find(p => p.id === id);
     if (id !== undefined && !project) return missing;
@@ -480,7 +512,7 @@ function readOrChange(body, also, more = []) {
     const result = available.has(body.project) ? (body.action === 'sections' ? organizeSections : organizeDocuments)(body, items, local, importedItems) : missing;
     return result.error || saveLocal(root, raw, local) ? result : undefined;
   }
-  if (['project', 'group', 'regroup', 'person', 'me'].includes(body.action)) {
+  if (['project', 'rule', 'group', 'regroup', 'person', 'me'].includes(body.action)) {
     const result = organize(body, local, roster, available);
     if (result.error) return result;
     return saveLocal(root, raw, local) ? result : undefined;
