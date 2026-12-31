@@ -47,7 +47,7 @@ test('a thread is known at once, before the next snapshot, and the app waits for
   const own = { threads: { 'u-1': url(1) }, working: [] };
   const started = run({ action: 'start', operation: 'op-5', prompt: 'Go' }, {}, own);
   let waited = false;
-  const wait = startsUnderWay().then(problem => { assert.equal(problem, undefined); waited = asked.some(({ action }) => action === 'attach'); });
+  const wait = startsUnderWay().then(problem => { assert.equal(problem, ''); waited = asked.some(({ action }) => action === 'attach'); });
   await started;
   await wait;
   assert.deepEqual([waited, startsUnderWay()], [true, undefined]);
@@ -66,12 +66,13 @@ test('a start that did not happen gives the task back, and one that did is never
   assert.match((await run(start)).error, /amp login in a terminal/);
   asked = [];
   reply({ '-ox': { out: url(3) } });
-  const lost = run(start, { attach: () => ({ status: 502, error: 'Offline' }) });
-  assert.match(await startsUnderWay(), /could not note its thread/);
-  assert.equal((await lost).reason, 'unclear');
+  const offline = { attach: () => ({ status: 502, error: 'Offline' }) };
+  assert.equal((await run(start, offline)).reason, 'unclear');
   assert.deepEqual(asked.map(({ action }) => action), ['claim', 'attach', 'attach']);
   // Another agent got the task meanwhile.
-  assert.match((await run(start, { attach: () => ({ status: 409, reason: 'unclear', error: 'Another one has this task' }) })).error, /Another one/);
+  const both = [run(start, offline), run(start, { attach: () => ({ status: 409, reason: 'unclear', error: 'Another one has this task' }) })];
+  assert.match(await startsUnderWay(), /could not note its thread.*\n\nAnother one has this task$/);
+  assert.match((await both[1]).error, /Another one/);
   // Amp may have started it before it broke off, so the person looks first.
   for (const end of [{ code: 1, err: 'Error: fetch failed' }, { out: 'Started' }]) {
     reply({ '-ox': end });

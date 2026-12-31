@@ -20,6 +20,7 @@ let focusedWindow;
 let quitting = false;
 // What the server must finish before the app goes, such as an agent on its way.
 let unfinished = () => undefined;
+let finishing = false;
 let lastClosed;
 const pendingLinks = [];
 
@@ -437,13 +438,17 @@ app.on('before-quit', () => {
 // also when the user quit without restarting for it.
 app.on('will-quit', event => {
   const rest = unfinished();
-  if (rest) {
+  if (rest || finishing) {
     event.preventDefault();
+    // Closing the last window quits once more.
+    if (finishing) return;
+    finishing = true;
     // Only this long: the computer may be shutting down.
     const late = 'Oner could not finish starting an agent. Look at your threads in Amp.';
     void Promise.race([rest, new Promise(done => setTimeout(done, 20_000, late))]).catch(() => late).then(problem => {
       unfinished = () => undefined;
       if (problem) dialog.showErrorBox('An agent may be at work', problem);
+      finishing = false;
       app.quit();
     });
     return;

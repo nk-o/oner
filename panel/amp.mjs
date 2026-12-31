@@ -88,7 +88,7 @@ async function tell(url, text) {
 // Between the start of an agent and its name in Oner Cloud the app must not quit: nobody would know of the thread.
 const starts = new Set();
 /** Settles with what to tell the person of those that may have left an agent Oner does not know. */
-export const startsUnderWay = () => starts.size ? Promise.all(starts).then(all => all.find(({ reason }) => reason === 'unclear')?.error) : undefined;
+export const startsUnderWay = () => starts.size ? Promise.all(starts).then(all => [...new Set(all.flatMap(({ reason, error }) => reason === 'unclear' ? [error] : []))].join('\n\n')) : undefined;
 
 const over = ({ state }) => state === 'error' || state === 'archived';
 /** Does what the page asks. `cloud` asks Oner Cloud about the same record; `threads` and `working` are those of this person. */
