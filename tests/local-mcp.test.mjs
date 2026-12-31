@@ -140,12 +140,17 @@ test('an agent adds, changes and removes one rule of a project, and find_work gi
   const now = (await rules())[water.name];
   assert.ok((await change(two, 'Water at night')).error.includes(JSON.stringify(now)));
   assert.ok((await add(one, 'Mine', { name: water.name })).error);
-  for (const rule of [undefined, { text: ' ' }, { text: 'Weed', roles: 'all' }, { text: 'Weed', decision: 'x'.repeat(201) }]) {
+  for (const rule of [undefined, { text: ' ' }, { text: 'Weed', roles: 'all' }, { text: 'Weed', decision: 'x'.repeat(201) }, { text: 'Weed', roles: Array(51).fill('all') }]) {
     assert.match((await one.call('edit_rule', { id, rule })).error, /^Give `rule`/);
   }
   assert.match((await one.call('edit_rule', { id, rule: null })).error, /which rule/);
-  const gone = { id, name: beds.name, before: { text: 'Keep the beds covered' }, rule: null };
+  assert.match((await add(one, 'Weed', { name: 'x'.repeat(101) })).error, /name up to 100/);
+  assert.match((await one.call('edit_rule', { id, name: 'bed', before: { text: 'Keep the beds covered' }, rule: null })).error, /no rule bed/);
+  const gone = { id, operation: randomUUID(), name: beds.name, before: { text: 'Keep the beds covered' }, rule: null };
   assert.deepEqual([await two.call('edit_rule', gone), await two.call('edit_rule', gone)], [beds, beds]);
+  assert.deepEqual(await rules(), { [water.name]: now });
+  // Sent again, a change does not undo what another agent did after it.
+  assert.match((await add(one, 'Water in the evening', { operation })).error, /changed or removed since/);
   assert.deepEqual(await rules(), { [water.name]: now });
 
   // The mandatory rule comes though it was written before the long ones, and those left out are counted.

@@ -254,22 +254,49 @@ function regroup({ project, group: id }, local, available) {
 // Adds, changes or, with null, removes entries of a project, each by its name.
 const merged = (old, given) => Object.fromEntries(Object.entries({ ...old, ...given }).filter(([, value]) => value !== null));
 
-export const ruleOf = ({ rules = {} }, name) => Object.hasOwn(rules, name) ? rules[name] : null;
-
 // What a project uses, its rules for agents and its repositories, one entry at a time.
-function amend(project, { uses = {}, rules = {}, repos = {}, before }, available) {
+function amend(project, { uses = {}, rules = {}, repos = {} }, available) {
   const invalid = error => ({ status: 400, reason: 'invalid', error });
   if (Object.entries(uses).some(([id, note]) => note !== null && (id === project.id || !available.has(id) || typeof note !== 'string' || note.length > 200))) {
     return invalid('Choose another project of this computer, and say what it is for in up to 200 characters.');
   }
   if (!Object.values(rules).every(rule => rule === null || isRule(rule))) return invalid('Give the rule some text.');
-  if (Object.entries(before?.rules ?? {}).some(([name, rule]) => !isDeepStrictEqual(ruleOf(project, name), rule))) return changed;
   const named = Object.entries(repos).map(([name, repo]) => [repo === null ? name : repositoryName(name), repo && { role: String(repo.role ?? project.repos?.[repositoryName(name)]?.role ?? '').trim().slice(0, 100) }]);
   if (named.some(([name]) => !name)) return invalid('Give a repository such as github.com/owner/name.');
   if (Object.keys(uses).length) project.uses = merged(project.uses, uses);
   if (Object.keys(rules).length) project.rules = merged(project.rules, rules);
   if (named.length) project.repos = merged(project.repos, Object.fromEntries(named));
   return { id: project.id };
+}
+
+// All a rule says, to compare two: a field left out says the same as an empty one.
+const said = rule => rule && JSON.stringify([rule.text, rule.when ?? '', rule.roles ?? [], rule.mandatory ?? false, rule.decision ?? '']);
+
+// The limits of Oner Cloud, so a project with the rule can move there.
+const upTo = (value, max) => value === undefined || typeof value === 'string' && value.length <= max;
+const isWholeRule = rule => isRule(rule) && upTo(rule.when, 1000) && upTo(rule.decision, 200) && (rule.mandatory === undefined || typeof rule.mandatory === 'boolean') &&
+  (rule.roles === undefined || Array.isArray(rule.roles) && rule.roles.length <= 50 && rule.roles.every(role => typeof role === 'string' && role.length <= 100));
+
+// One rule, changed only while it says what `before` does. A change sent again never undoes what came after it.
+function changeRule(body, local, available) {
+  const { operation, project: id, name, before = null, rule } = body, project = local.projects?.find(p => p.id === id);
+  if (!project || !available.has(id)) return missing;
+  if (typeof name !== 'string' || !name || name.length > 100) return { status: 400, reason: 'invalid', error: 'Give the rule a name up to 100 characters.' };
+  if (rule !== null && !isWholeRule(rule)) {
+    return { status: 400, reason: 'invalid', error: 'Give `rule` as { text, when?, roles?, mandatory?, decision? }, with text up to 10,000 characters, when up to 1,000, decision up to 200 and up to 50 roles, or null to remove it.' };
+  }
+  const now = Object.hasOwn(project.rules ?? {}, name) ? project.rules[name] : null;
+  const digest = submissionDigest(body), applied = local.receipts?.[operation];
+  if (applied && applied !== digest) return { status: 409, error: 'Operation already used for a different change.' };
+  // A retry, or someone made the same change. Removing a rule that was never here is a mistake.
+  if (said(now) === said(rule) && (applied || rule)) return { id, name };
+  const refused = error => ({ status: 409, error, ...(now && { conflicts: now }) });
+  if (applied) return refused(`This change was saved before, and rule ${name} was changed or removed since.`);
+  if (!now && (!rule || before)) return refused(`This project has no rule ${name} now. A rule of its group changes in the app.`);
+  if (said(now) !== said(before)) return refused(`Rule ${name} says something else than your before. If your change still holds, send the current rule as before.`);
+  project.rules = merged(project.rules, { [name]: rule });
+  local.receipts = { ...local.receipts, [operation]: digest };
+  return { id, name };
 }
 
 // The sections a project's documents stand in: those the person keeps in `local.sections`, in their order and
@@ -355,6 +382,7 @@ function organize(body, local, roster, available) {
   if (!requestId(operation)) return { status: 400, reason: 'invalid', error: 'Invalid submitted change.' };
   if (action === 'group') return organizeGroup(body, local, available);
   if (action === 'regroup') return regroup(body, local, available);
+  if (action === 'rule') return changeRule(body, local, available);
   if (action === 'project') {
     const { id } = body, project = id === undefined ? undefined : (local.projects ?? []).find(p => p.id === id);
     if (id !== undefined && !project) return missing;
@@ -483,7 +511,7 @@ function readOrChange(body, also, more = []) {
     const result = available.has(body.project) ? (body.action === 'sections' ? organizeSections : organizeDocuments)(body, items, local, importedItems) : missing;
     return result.error || saveLocal(root, raw, local) ? result : undefined;
   }
-  if (['project', 'group', 'regroup', 'person', 'me'].includes(body.action)) {
+  if (['project', 'rule', 'group', 'regroup', 'person', 'me'].includes(body.action)) {
     const result = organize(body, local, roster, available);
     if (result.error) return result;
     return saveLocal(root, raw, local) ? result : undefined;

@@ -7,7 +7,7 @@ import { createInterface } from 'node:readline';
 import { buckets, closed, isDocument, kinds, priorities, priorityLevel, repositoryName, searchWords, statuses, titleFirst } from '../ui/project-model.mjs';
 import { bestMatches } from './find-work.mjs';
 import { fileIn, openMedia, readUpload } from './project-media.mjs';
-import { attachMedia, endWork, mediaFile, projects as local, ruleOf, startWork } from './projects.mjs';
+import { attachMedia, endWork, mediaFile, projects as local, startWork } from './projects.mjs';
 import { answer, renewWork, reportWork, workTtlMs } from './work-sessions.mjs';
 
 const versions = ['2025-11-25', '2025-06-18', '2025-03-26', '2024-11-05'];
@@ -90,14 +90,6 @@ function withRules({ id, name, rules = {}, group }) {
     moreRules: rest.length ? `${rest.length} of ${all.length} rules left out${mandatory ? `, ${mandatory} of them mandatory` : ''}; read_project with id: "${id}" gives them all` : null });
 }
 
-// The limits of Oner Cloud, so a project with the rule can move there.
-const isText = (value, max) => value === undefined || typeof value === 'string' && value.length <= max;
-const isRuleInput = rule => typeof rule?.text === 'string' && rule.text.trim() && isText(rule.text, 10_000) && isText(rule.when, 1000) && isText(rule.decision, 200) &&
-  (rule.mandatory === undefined || typeof rule.mandatory === 'boolean') && (rule.roles === undefined || Array.isArray(rule.roles) && rule.roles.every(role => isText(role, 100)));
-
-// All a rule says, to compare two: a field left out says the same as an empty one.
-const said = rule => rule && JSON.stringify([rule.text, rule.when ?? '', rule.roles ?? [], rule.mandatory ?? false, rule.decision ?? '']);
-
 function record(state, id) {
   const found = state.items.filter(item => item.uuid === id || item.id === id);
   if (found.length !== 1) refuse(found.length ? `${id} names several records. Use a uuid: ${found.map(item => `${item.uuid} (${item.title})`).join(', ')}.` : `No local record ${id}.`);
@@ -159,18 +151,11 @@ const tools = {
       before: { ...ruleInput, description: 'The whole rule as you read it; leave it out for a new one' },
       rule: { ...ruleInput, description: 'The whole rule as it should be, where a field left out is gone; null removes it. `when` says when it applies, and `decision` who decided it, in their words, and the date' } }, ['id', 'rule']),
     run: ({ id, operation: op = randomUUID(), name, before = null, rule }) => {
-      const state = local(), kept = project(state, id);
+      project(local(), id);
       if (id === 'personal') refuse('Personal is built in and has no rules.');
-      if (rule !== null && !isRuleInput(rule)) refuse('Give `rule` as { text, when?, roles?, mandatory?, decision? }, with text up to 10,000 characters, when up to 1,000 and decision up to 200, or null to remove it.');
-      if (name === undefined && (before || !rule)) refuse('Say in name which rule to change or remove.');
-      // From the operation, so a retry adds the rule once.
-      const key = name ?? 'r-' + op.replaceAll('-', '').slice(0, 10).toLowerCase(), now = ruleOf(kept, key);
-      // A retry, or someone made the same change. A rule of the group would still hold, though.
-      const shared = !rule && !now && Object.hasOwn(state.groups.find(g => g.id === kept.group)?.rules ?? {}, key);
-      if (said(now) === said(rule) && !shared) return { id, name: key };
-      if (shared || said(now) !== said(before)) refuse(now ? `Rule ${key} says something else than your before. If your change still holds, send the current rule as before. Current: ${JSON.stringify(now)}` : `This project has no rule ${key} now. A rule of its group changes in the app.`);
-      written(local({ action: 'project', operation: op, id, rules: { [key]: rule }, before: { rules: { [key]: now } } }));
-      return { id, name: key };
+      if (name === undefined && (before || rule === null)) refuse('Say in name which rule to change or remove.');
+      // From the operation, so a retry names the same rule. Its end, because some UUIDs start with the time.
+      return written(local({ action: 'rule', operation: op, project: id, name: name ?? 'r-' + op.slice(-10).toLowerCase(), before, rule }));
     },
   },
   edit_sections: {
