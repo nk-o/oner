@@ -153,6 +153,13 @@ test('an agent adds, changes and removes one rule of a project, and find_work gi
   assert.match((await add(one, 'Water in the evening', { operation })).error, /changed or removed since/);
   assert.deepEqual(await rules(), { [water.name]: now });
 
+  // Also when the rule already said so the first time.
+  const same = { id, operation: randomUUID(), name: water.name, before: { text: 'Old' }, rule: now };
+  assert.deepEqual(await one.call('edit_rule', same), water);
+  await two.call('edit_rule', { id, name: water.name, before: now, rule: { text: 'Water less' } });
+  assert.match((await one.call('edit_rule', same)).error, /changed or removed since/);
+  await two.call('edit_rule', { id, name: water.name, before: { text: 'Water less' }, rule: now });
+
   // The mandatory rule comes though it was written before the long ones, and those left out are counted.
   for (const n of [1, 2, 3]) await add(two, `${n} ${'x'.repeat(2990)}`);
   const { project } = await one.call('find_work', { project: id, about: 'zebra' });

@@ -288,13 +288,14 @@ function changeRule(body, local, available) {
   const now = Object.hasOwn(project.rules ?? {}, name) ? project.rules[name] : null;
   const digest = submissionDigest(body), applied = local.receipts?.[operation];
   if (applied && applied !== digest) return { status: 409, error: 'Operation already used for a different change.' };
-  // A retry, or someone made the same change. Removing a rule that was never here is a mistake.
-  if (said(now) === said(rule) && (applied || rule)) return { id, name };
+  const same = said(now) === said(rule);
+  if (applied && same) return { id, name };
   const refused = error => ({ status: 409, error, ...(now && { conflicts: now }) });
   if (applied) return refused(`This change was saved before, and rule ${name} was changed or removed since.`);
   if (!now && (!rule || before)) return refused(`This project has no rule ${name} now. A rule of its group changes in the app.`);
-  if (said(now) !== said(before)) return refused(`Rule ${name} says something else than your before. If your change still holds, send the current rule as before.`);
+  if (!same && said(now) !== said(before)) return refused(`Rule ${name} says something else than your before. If your change still holds, send the current rule as before.`);
   project.rules = merged(project.rules, { [name]: rule });
+  // Also when the rule said so already, or this change sent again would undo a later one.
   local.receipts = { ...local.receipts, [operation]: digest };
   return { id, name };
 }

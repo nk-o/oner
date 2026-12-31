@@ -154,8 +154,8 @@ const tools = {
       project(local(), id);
       if (id === 'personal') refuse('Personal is built in and has no rules.');
       if (name === undefined && (before || rule === null)) refuse('Say in name which rule to change or remove.');
-      // From the operation, so a retry names the same rule. Its end, because some UUIDs start with the time.
-      return written(local({ action: 'rule', operation: op, project: id, name: name ?? 'r-' + op.slice(-10).toLowerCase(), before, rule }));
+      // From the operation, so a retry names the same rule.
+      return written(local({ action: 'rule', operation: op, project: id, name: name ?? 'r-' + op.replaceAll('-', '').toLowerCase(), before, rule }));
     },
   },
   edit_sections: {
