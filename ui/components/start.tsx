@@ -14,9 +14,9 @@ import { useMedia } from './people';
 import { Agent } from './rows';
 
 type Key = 'amp' | 'claude' | 'codex' | 'cursor';
-/** `link` takes the prompt and `owner/name` on GitHub. Amp picks a project by its own name for it and Cursor takes words alone, so both read the repository in the prompt. A `near` agent works on the computer it is opened on. */
-const starters: Record<Key, {name: string; logo: string; near?: boolean; link: (prompt: string, repo?: string) => string}> = {
-  amp: {name: 'Amp', logo: 'Amp', link: (prompt, repo) => 'https://ampcode.com/new' + query({prompt: told(prompt, repo)})},
+/** `link` takes the prompt, `owner/name` on GitHub and the project the team named for it in Amp. Amp leaves out one this person cannot use and Cursor takes words alone, so both read the repository in the prompt. A `near` agent works on the computer it is opened on. */
+const starters: Record<Key, {name: string; logo: string; near?: boolean; link: (prompt: string, repo?: string, amp?: string) => string}> = {
+  amp: {name: 'Amp', logo: 'Amp', link: (prompt, repo, project) => 'https://ampcode.com/new' + query({project, prompt: told(prompt, repo)})},
   claude: {name: 'Claude Code', logo: 'Claude Code · Claude', near: true, link: (q, repo) => 'claude-cli://open' + query({repo, q})},
   codex: {name: 'Codex', logo: 'Codex · GPT', near: true, link: (prompt, repo) => 'codex://new' + query({originUrl: repo && `https://github.com/${repo}.git`, prompt})},
   cursor: {name: 'Cursor', logo: 'Cursor', near: true, link: (prompt, repo) => 'https://cursor.com/link/prompt' + query({text: told(prompt, repo)})},
@@ -62,11 +62,11 @@ export function Start({item}: {item: RecordItem}) {
   const {projectFor} = useProjects(), {copy, show, isMe} = useDesk(), links = useLinks(), list = useStarters(item);
   const place = 'start-repo:' + item.project, last = useKept('start'), before = useKept(place), line = useRef<HTMLButtonElement>(null), inside = useContext(InSidebar);
   if (!list.length) return null;
-  const repos = [...new Set((projectFor(item.project)?.links ?? []).flatMap(({url}) => /^https:\/\/(?:www\.)?github\.com\/([\w.-]+\/[\w.-]+?)(?:\.git)?\/?$/i.exec(url)?.[1] ?? []))];
+  const inAmp = new Map((projectFor(item.project)?.links ?? []).flatMap(({url, amp}) => { const name = /^https:\/\/(?:www\.)?github\.com\/([\w.-]+\/[\w.-]+?)(?:\.git)?\/?$/i.exec(url)?.[1]; return name ? [[name, amp] as const] : []; })), repos = [...inAmp.keys()];
   const agent = list.find(a => a.key === last) ?? list[0], prompt = links.prompt(item);
   const several = repos.length > 1, repo = several ? repos.find(r => r === before) : repos[0], asks = several && !repo, label = 'Start in ' + agent.name;
   const opens = (to: typeof agent, at = repo) => {
-    const href = to.link(prompt, at), web = href.startsWith('https:');
+    const href = to.link(prompt, at, inAmp.get(at ?? '')), web = href.startsWith('https:');
     return {href, target: web ? '_blank' : undefined, run() {
       keep('start', to.key);
       if (at) keep(place, at);

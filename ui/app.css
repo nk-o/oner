@@ -1180,6 +1180,10 @@ a.o-chip { display: inline-flex; align-items: center; }
 .o-flyout .edit-project :is(input:not([type=checkbox]),textarea) { padding: 8px 10px; border-radius: 9px; background: #fff; box-shadow: var(--lift); font-size: 14px; outline: none; }
 .o-flyout .edit-project :is(input:not([type=checkbox]),textarea):focus-visible { box-shadow: 0 0 0 1.5px #8b79cf; }
 .o-flyout .edit-project .line { padding: 2px 4px; }
+/* A name in Amp looks like the repository's own, so its line says which one it is also once it is filled. */
+.o-in-amp { position: relative; display: grid; }
+.o-in-amp > span { position: absolute; inset: 0 auto 0 10px; display: flex; align-items: center; font-size: 14px; color: var(--quiet); }
+.o-flyout .edit-project .o-in-amp > input { padding-left: 120px; }
 /* In a window a keyboard made low, or under many rules, the form reaches below the end of its card. Save stays in sight there, and what is being written stays above it. */
 .o-flyout:has(.edit-project) { scroll-padding-bottom: 42px; }
 .o-flyout .edit-project .actions { position: sticky; bottom: -2px; justify-content: flex-end; margin: 0; background: var(--under,var(--fill1)); box-shadow: 0 3px 0 3px var(--under,var(--fill1)); }

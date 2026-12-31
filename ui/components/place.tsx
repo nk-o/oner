@@ -233,7 +233,7 @@ function OfProject({project: p}: {project: Project}) {
   // Entries of a team project are read apart from the page's data, so they are read again once a change is saved.
   const save = (said: Parameters<typeof amend>[1], raw?: string) => amend(p, said, {raw, ...(p.scope && {guidance, load})});
   const rules: Record<string, Rule> = p.scope ? Object.fromEntries(guidance?.rules.map(({key, ...rule}) => [key, rule]) ?? []) : p.rules ?? {}, own = Object.keys(rules).length;
-  const repos: Repository[] = [...(p.links ?? []).map(link => ({name: link.title, ...link})), ...(guidance?.repos ?? []).filter(r => !p.links?.some(link => link.title === r.repo)).map(r => ({name: r.repo, role: r.role}))];
+  const repos: Repository[] = [...(p.links ?? []).map(link => ({name: link.title, ...link})), ...(guidance?.repos ?? []).filter(r => !p.links?.some(link => link.title === r.repo)).map(r => ({name: r.repo, role: r.role, amp: r.amp}))];
   // When the trigger disappears the popover returns focus to an unrelated button. Go on from the plus instead.
   const adder = useRef<HTMLButtonElement>(null);
   const saveRepo: SaveRepository = async (change, raw) => {

@@ -10,7 +10,8 @@ export type ImageRef = { revision: string; src?: string } | null;
 export type Project = Target & {
   logo?: ImageRef;
   id: string; name: string; workspace?: string; description?: string;
-  links?: {title: string; url: string; role?: string}[];
+  /** Its repositories. `amp` names the project of one in Amp, such as acme/website; only a team's has it. */
+  links?: {title: string; url: string; role?: string; amp?: string}[];
   /** The projects it uses, and what for by their ids. Which ones use it is read from them. */
   related?: string[]; usesFor?: Record<string, string>;
   /** Its own rules for agents, of a project of this computer; a team's are read with its details. */
