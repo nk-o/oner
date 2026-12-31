@@ -308,6 +308,11 @@ Only in Oner Cloud. The snapshot's `amp` holds the addresses of this member's ow
 uuid, and is `null` until they connect Amp on `/account#amp`. An Oner Cloud from before it leaves it out,
 and the page then only opens agents elsewhere. The conversation stays in Amp and is never in the snapshot.
 
+`threads` holds the same addresses with or without a token. The app on a computer whose Amp program is
+signed in then runs the agents through it: its server answers the page's `/api/runs` in the shape below,
+passes `threads` on as `amp`, and adds `ampHere: true`, because that program cannot stop an agent. Once a
+token is connected, Oner Cloud runs them on every device.
+
 `POST /api/runs` takes `{ action, team, record, ... }`, with `team` the workspace's `version` and `record` a
 uuid. A refusal answers `{ status, reason, error }`; `reason: "not_connected"` means only a new access token helps, and
 `unclear` that Amp gave no clear answer.
@@ -319,7 +324,11 @@ uuid. A refusal answers `{ status, reason, error }`; `reason: "not_connected"` m
 | `check` | without `record` | `{}`. Ends the sessions of this member's threads that are archived or stopped on an error. The page asks once a minute while an agent of theirs works. |
 | `say` | `url`, `operation`, `text` | `{ id }` of the message. The same `operation` adds it once. |
 | `stop` | `url` | `{}`. Stops the agent and ends its sessions on the record. |
-| `answer` | `answer`, the id of the comment that answered | `{ told }`: `true` once the thread that asked has the answer, `false` when no thread of this member in Amp ended its work with that question, or the task is closed, paused or archived. When Amp takes no message for the thread, the refusal says why. |
+| `claim` | `operation`, `agent`, `project?` | `{ hidden, url? }`. Takes the record for a minute, for an agent the app starts itself. `hidden` asks for a private thread, and `url` is the thread this operation started before. A record another agent works on answers 409. |
+| `attach` | `operation`, `url` | `{}`. Names the thread that started on the claim. The record goes to `In progress` and shows Working. |
+| `release` | `operation` | `{}`. Gives a claim up when no agent started. |
+| `over` | `url`, `ago`, milliseconds since the app asked Amp | `{}`. Ends the session of a thread that is archived or stopped on an error, unless it went on since. |
+| `answer` | `answer`, the id of the comment that answered | `{ told, tell? }`: without a token `tell` is `{ url, text }`, what the app says to the thread that asked. `told` is `true` once the thread that asked has the answer, `false` when no thread of this member in Amp ended its work with that question, or the task is closed, paused or archived. When Amp takes no message for the thread, the refusal says why. |
 
 `state` is `starting`, `working`, `idle`, `awaiting_approval`, `error` or `archived`. An entry is
 `{ id, by, text, steps, at }`: `by` is `me`, `agent` or `other`, which stands for coworkers, automations and

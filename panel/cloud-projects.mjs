@@ -33,8 +33,8 @@ export async function cloudProjects({ item, map } = {}) {
   if (status === 'expired') return { status, warning: expired };
   try {
     const query = { ...(item && { item, scope: cloudScope() }), ...(map && { map }) };
-    const { projects, groups, order, teamOrder, items, workspaces, next, notes, proposals, settled, amp } = await api('GET', '/api/projects', { query, headers: { 'x-profile': 'oner' }, held });
-    return { status, projects, groups, order, teamOrder, items, workspaces, next, notes, proposals, settled, amp };
+    const { projects, groups, order, teamOrder, items, workspaces, next, notes, proposals, settled, amp, threads } = await api('GET', '/api/projects', { query, headers: { 'x-profile': 'oner' }, held });
+    return { status, projects, groups, order, teamOrder, items, workspaces, next, notes, proposals, settled, amp, threads };
   } catch (error) {
     if (!(error instanceof CloudRefusal)) throw error;
     if (error.code === 'session_expired') return { status: 'expired', warning: expired };

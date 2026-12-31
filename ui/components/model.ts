@@ -82,6 +82,8 @@ export type Snapshot = {
   next?: {uuid: string; scope?: string}[]; notes?: Note[]; proposals?: Proposal[]; /** What agents changed themselves in the last days, while it can be put back. */ settled?: Proposal[];
   /** This person's own threads in Amp by the uuid of a team record; null until they connect Amp. An Oner Cloud from before it sends none. */
   amp?: Record<string, string> | null;
+  /** Amp on this computer runs them, and it cannot stop an agent. */
+  ampHere?: boolean;
   /** The groups of projects, and where a project or a group stands for this person by its id: their own place, else the team's. */
   groups?: Group[]; order?: Record<string, Rank>; teamOrder?: Record<string, Rank>;
   /** Agents installed on this computer that can file requests; Oner Cloud's page has none. */

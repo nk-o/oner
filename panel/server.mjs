@@ -12,6 +12,7 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { admitted, cookieHeader, letIn, pageKey, pageProof, proof, useLink, wait } from './access.mjs';
 import { askAgent, installedAgents } from './agent.mjs';
+import { ampRun, ampSignedIn } from './amp.mjs';
 import { cloudUrl, signedInMember } from './cloud.mjs';
 import { cloudAction, cloudComments, cloudFile, cloudProjects, cloudRecord, cloudScope, cloudStatus, cloudTalk, cloudUpload, cloudWorkspace, cloudWrite } from './cloud-projects.mjs';
 import { moveProject } from './cloud-move.mjs';
@@ -120,6 +121,10 @@ async function joinAccount(account) {
   }
 }
 
+// This person's threads and the records their agents work on, while Amp on this computer runs them: Oner Cloud has no
+// access token of theirs. With one it runs them itself, also for the phone.
+let inAmp;
+
 // Personal data from this computer and team data from Oner Cloud, in one snapshot for the page.
 async function snapshot(params) {
   const shared = params.get('scope') === cloudScope() ? params.get('item') : undefined;
@@ -127,11 +132,13 @@ async function snapshot(params) {
   let cloud = await cloudProjects(query);
   const account = Object.values(cloud.workspaces ?? {}).find(workspace => workspace.writer);
   if (account && await joinAccount(account)) cloud = await cloudProjects(query);
+  const here = cloud.amp === null && cloud.threads && ampSignedIn();
+  inAmp = here ? { threads: cloud.threads, working: cloud.items.filter(item => item.working && item.working.holder === account?.writer).map(item => item.uuid) } : undefined;
   const personal = projects();
   const { aliases, ...rest } = personal;
   const items = [...personal.items, ...(cloud.items ?? [])];
   return {
-    ...rest, agents: installedAgents(), amp: cloud.amp, next: [...(cloud.next ?? []), ...personal.next], notes: [...(cloud.notes ?? []), ...personal.notes],
+    ...rest, agents: installedAgents(), amp: here ? cloud.threads : cloud.amp, ...(here && { ampHere: true }), next: [...(cloud.next ?? []), ...personal.next], notes: [...(cloud.notes ?? []), ...personal.notes],
     imageRevision: privateImageRevision(), projects: [...personal.projects, ...(cloud.projects ?? [])], proposals: cloud.proposals, settled: cloud.settled,
     groups: [...personal.groups, ...(cloud.groups ?? [])], order: { ...cloud.order, ...personal.order }, teamOrder: cloud.teamOrder, items, projectAliases: aliases,
     workspaces: cloud.workspaces ?? {}, cloud: cloud.status, cloudUrl: cloudUrl(), cloudUnavailable: cloud.unavailable, warning: [personal.warning, cloud.warning].filter(Boolean).join(' ') || undefined,
@@ -228,7 +235,8 @@ function handler(port) {
       if (talks.has(path) && req.method === 'POST') {
         const body = await readBody(req, 1_000_000);
         if (body === null) return send(res, 413, { error: 'Message exceeds 1 MB.' });
-        const result = await cloudTalk(path, body);
+        const { team } = body, cloud = (action, more) => cloudTalk(path, { team, action, ...more });
+        const result = path === '/api/runs' && inAmp ? await ampRun(body, cloud, inAmp) : await cloudTalk(path, body);
         return send(res, result.status ?? 200, result);
       }
       if (path === '/api/agent' && req.method === 'POST') {

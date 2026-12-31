@@ -1,4 +1,4 @@
-// The person's own agent at work on a record: Oner Cloud starts it in Amp with a token of theirs and reads the conversation from there. Nothing of it is kept here.
+// The person's own agent at work on a record: it works in Amp, started and read by Oner Cloud with a token of theirs or by Amp on this computer. Nothing of it is kept here.
 import { useEffect, useLayoutEffect, useState, useSyncExternalStore } from 'react';
 import { flushSync } from 'react-dom';
 import { Square } from 'lucide-react';
@@ -238,7 +238,7 @@ export function useAgentBox(item?: RecordItem) {
         readNow();
       } catch (error) { set(all => all.filter(one => one.operation !== operation)); throw error; }
     },
-    stop: talk && (busy(talk) || talk.state === 'awaiting_approval') && <Tip label={'Stop ' + name}><button type="button" className="o-send o-stop" aria-label={'Stop ' + name} disabled={stopping} onClick={async event => {
+    stop: !data.ampHere && talk && (busy(talk) || talk.state === 'awaiting_approval') && <Tip label={'Stop ' + name}><button type="button" className="o-send o-stop" aria-label={'Stop ' + name} disabled={stopping} onClick={async event => {
       single(event);
       stop(true);
       try { await call(item, 'stop', {url: thread}); readNow(); await wake(); }

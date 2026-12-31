@@ -12,8 +12,8 @@ const longest = 8000;
 
 // An app opened from the Dock or a launcher gets a bare PATH, so the login shell says where programs are.
 let path;
-const searched = new Promise(resolve => {
-  const known = [join(homedir(), '.local', 'bin'), join(homedir(), '.claude', 'local'), '/opt/homebrew/bin', '/usr/local/bin'];
+export const searched = new Promise(resolve => {
+  const known = [join(homedir(), '.local', 'bin'), join(homedir(), '.claude', 'local'), join(homedir(), '.amp', 'bin'), '/opt/homebrew/bin', '/usr/local/bin'];
   const done = found => { path = [process.env.PATH, found, ...known].filter(Boolean).join(delimiter); resolve(); };
   // An interactive shell ignores a polite stop, and one that waits for input would never end.
   const shell = spawn(process.env.SHELL || '/bin/sh', ['-ilc', 'printf "\\n%s" "$PATH"'], { stdio: ['ignore', 'pipe', 'ignore'], timeout: 5000, killSignal: 'SIGKILL' });
@@ -23,11 +23,13 @@ const searched = new Promise(resolve => {
   shell.on('exit', () => setImmediate(() => done(out.slice(out.lastIndexOf('\n') + 1))));
 });
 
-function find(name) {
+export function find(name) {
   return path.split(delimiter).map(dir => join(dir, name)).find(file => {
     try { accessSync(file, constants.X_OK); return true; } catch { return false; }
   });
 }
+
+export const programEnv = () => ({ ...process.env, PATH: path });
 
 // Empty until the shell has answered, so opening the page never waits for it.
 export const installedAgents = () => path ? Object.keys(agents).filter(find) : [];
@@ -89,7 +91,7 @@ async function ask(name, prompt, signal) {
       '--output-schema', join(folder, 'schema.json'), '--output-last-message', answer, '-'];
   try {
     const { code, out, err } = await new Promise((resolve, reject) => {
-      const child = spawn(program, args, { cwd: folder, env: { ...process.env, PATH: path }, signal });
+      const child = spawn(program, args, { cwd: folder, env: programEnv(), signal });
       let out = '', err = '';
       const timer = setTimeout(() => { child.kill(); reject(refusal(`${agents[name]} did not answer in time.`, 'slow')); }, patience);
       child.stdout.setEncoding('utf8').on('data', data => { out += data; });
