@@ -5,18 +5,20 @@ import { closed, composerDraftVersion, homeBucket, isDocument } from '../project
 import { atEnd, single, useHeight } from './controls';
 import { open, useDesk, working } from './desk';
 import { Article, Comment } from './detail';
-import { Discussion } from './discussion';
+import { Discussion, type View } from './discussion';
 import { DraftCopy, useDraft } from './forms';
 import { Glyph, type GlyphName } from './glyphs';
 import { Replies } from './list';
 import { archived, isOpen, recordPath, useProjects, type RecordItem } from './model';
 import { scroller } from './overview';
+import { AgentTalk, type useAgentBox } from './run';
 import { readAgain, usePanel } from './store';
 
-export function CommentBox({item, start}: {item: RecordItem; start: ReactNode}) {
+/** Comments on a record, or writes to the person's agent on it. */
+export function CommentBox({item, start, agent}: {item: RecordItem; start: ReactNode; agent?: ReturnType<typeof useAgentBox>}) {
   const {workspace, address, drafts} = useProjects();
-  const {say, hold, show} = useDesk();
-  const {draft, store, recovery, changed} = useDraft(item, 'composer');
+  const {say, hold, show} = useDesk(), surface = agent ? 'agent' : 'composer';
+  const {draft, store, recovery, changed} = useDraft(item, surface);
   const [error, setError] = useState('');
   const [posted, setPosted] = useState('');
   const box = useRef<HTMLFormElement>(null);
@@ -37,24 +39,24 @@ export function CommentBox({item, start}: {item: RecordItem; start: ReactNode}) 
     {(error || text && stale) && <small className="o-ask" role="alert">{error || 'The account changed. Copy your text and reload the page.'}</small>}
     <form ref={box} className="o-composer" onSubmit={async event => {
       event.preventDefault();
-      if (!text.trim() || stale) return;
+      if (!text.trim() || stale || agent && !agent.ready) return;
       setError('');
-      const {values} = draft!, key = address(item, 'composer');
-      setPosted(values.uuid);
+      const {values} = draft!, key = address(item, surface);
+      if (!agent) setPosted(values.uuid);
       store(null);
-      try { await hold(key, values, () => say(item, values.uuid, text.trim())); }
+      try { await hold<unknown>(key, values, () => agent ? agent.send(values.uuid, text.trim()) : say(item, values.uuid, text.trim())); }
       catch (error) {
         const kept = {values: {...values, tried: '1'}};
         if (box.current ? !typed.current : !isOpen(item) && !drafts.read(key)) store(kept);
         else try { drafts.saveCopy(key, values.uuid, kept); } catch {}
         if (box.current) setError((error as Error).message);
-        else show({text: 'Your comment was not saved and waits on its record. ' + (error as Error).message, alert: true, href: recordPath(item)});
+        else show({text: `Your ${agent ? 'message was not sent' : 'comment was not saved'} and waits on its record. ` + (error as Error).message, alert: true, href: recordPath(item)});
       }
-    }}>{start}
-      <textarea name="text" rows={1} aria-label="Comment" placeholder="Write a comment…" value={text} onFocus={atEnd}
+    }}>{agent?.start ?? start}
+      <textarea name="text" rows={1} aria-label={agent ? 'Message to ' + agent.name : 'Comment'} placeholder={agent ? `Message ${agent.name}…` : 'Write a comment…'} value={text} onFocus={atEnd}
         onChange={event => store(event.target.value ? {values: {text: event.target.value, uuid: !draft || draft.values.tried ? crypto.randomUUID() : draft.values.uuid, ...(version && {version})}} : null)}
         onKeyDown={event => { if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) { event.preventDefault(); event.currentTarget.form!.requestSubmit(); } if (event.key === 'Escape') event.currentTarget.blur(); }}/>
-      <button type="submit" className="o-send" aria-label="Send comment" disabled={stale || !text.trim()}><ArrowUp size={19}/></button>
+      {agent?.stop}<button type="submit" className="o-send" aria-label={agent ? 'Send message' : 'Send comment'} disabled={stale || !text.trim() || agent && !agent.ready}><ArrowUp size={19}/></button>
     </form></>;
 }
 
@@ -94,14 +96,15 @@ export function PartOf({item}: {item: RecordItem}) {
   return main ? <a className="o-part" href={recordPath(main)}><span>Part of {main.title}</span><ChevronRight size={14}/></a> : null;
 }
 
-export function Text({item, discussing}: {item: RecordItem; discussing: boolean}) {
+export function Text({item, view}: {item: RecordItem; view: View}) {
   const pending = item.shared && !item.whole, paper = isDocument(item.kind);
   return <>
-    {pending ? !discussing && <article tabIndex={-1} {...!paper && {id: 'task-text', role: 'tabpanel', 'aria-labelledby': 'task-tab'}}>
+    {pending ? view === 'task' && <article tabIndex={-1} {...!paper && {id: 'task-text', role: 'tabpanel', 'aria-labelledby': 'task-tab'}}>
       <h1>{item.title}</h1><Unread/>
       {paper && !!item.comments.length && <div className="discussion">{item.comments.map(comment => <Comment key={comment.id} comment={comment} item={item}/>)}</div>}
-    </article> : <Article item={item} hidden={discussing}/>}
-    {discussing && <Discussion item={item}>{pending && <Unread/>}</Discussion>}
+    </article> : <Article item={item} hidden={view !== 'task'}/>}
+    {view === 'agent' && <AgentTalk item={item}/>}
+    {view === 'discussion' && <Discussion item={item}>{pending && <Unread/>}</Discussion>}
     {item.shared && item.whole && <Stale/>}
   </>;
 }

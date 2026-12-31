@@ -624,15 +624,18 @@ function useDeskState() {
     // The card shows the answer at once, and who goes on with it only once it is saved. An Oner Cloud from before `lastWork` sends none.
     const {executor, author: holder, text: question} = item.question!, left = executor && !item.working && item.lastWork !== undefined &&
       {lastWork: {executor, holder, link: null, answer: {question, text, author: writer(item.scope) ?? 'Me', at: new Date().toISOString()}, result: null, saving: true}};
-    const status = choice?.status ?? (waits(item.status) ? 'To do' : item.status);
+    const status = choice?.status ?? (waits(item.status) ? 'To do' : item.status), id = crypto.randomUUID();
     try {
       // Own words stay in their field until they are saved, so a refusal does not lose them.
       await change(data => choice ? withItems(data, new Map([[recordKey(item), i => ({...edited(i, {status}), question: null, ...left})]])) : data, async () => {
-        await save({action: 'comment', uuid: item.uuid, id: crypto.randomUUID(), text, answerTo: item.question!.id, ...(choice && {choice: choice.label})}, item);
+        await save({action: 'comment', uuid: item.uuid, id, text, answerTo: item.question!.id, ...(choice && {choice: choice.label})}, item);
         if (!choice?.status && status !== item.status) await save({action: 'edit', uuid: item.uuid, changes: {status}, before: {status: item.status}}, item);
       });
       show({text: status === 'Done' ? 'Closed' : status === 'Canceled' ? 'Dropped' : status === 'Paused' ? 'Paused' :
         item.working ? item.working.executor.split(' · ')[0] + ' reads your answer when it checks in' : left ? 'Answer saved' : 'Answer saved in the task for the next agent', href: recordPath(item)});
+      // The agent that asked may be a thread of this person in Amp, which goes on once it is told. Without that the answer waits in the task.
+      if (executor && isMe(holder) && ctx.amp?.[item.uuid]) void post('/api/runs', {action: 'answer', team: workspace(item.scope)!.version, record: item.uuid, answer: id})
+        .then(({told}) => { if (told) show({text: executor.split(' · ')[0] + ' has your answer and goes on', href: recordPath(item) + '#agent'}); }, () => {});
       return true;
     } catch (error) { answered.current = 0; failed(error); return false; }
   }

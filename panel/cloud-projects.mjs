@@ -33,8 +33,8 @@ export async function cloudProjects({ item, map } = {}) {
   if (status === 'expired') return { status, warning: expired };
   try {
     const query = { ...(item && { item, scope: cloudScope() }), ...(map && { map }) };
-    const { projects, groups, order, teamOrder, items, workspaces, next, notes, proposals } = await api('GET', '/api/projects', { query, headers: { 'x-profile': 'oner' }, held });
-    return { status, projects, groups, order, teamOrder, items, workspaces, next, notes, proposals };
+    const { projects, groups, order, teamOrder, items, workspaces, next, notes, proposals, amp } = await api('GET', '/api/projects', { query, headers: { 'x-profile': 'oner' }, held });
+    return { status, projects, groups, order, teamOrder, items, workspaces, next, notes, proposals, amp };
   } catch (error) {
     if (!(error instanceof CloudRefusal)) throw error;
     if (error.code === 'session_expired') return { status: 'expired', warning: expired };
@@ -77,14 +77,17 @@ export const refusal = error => {
   return { status: error.status ?? 400, reason: error.status === 400 ? 'invalid' : 'workspace', error: error.message };
 };
 
-// Chats never enter the projects snapshot or its cache. Cloud checks the account again against the token it actually receives.
-export async function cloudChat(body) {
+// Chats and conversations with agents never enter the projects snapshot or its cache. Cloud checks the account again against
+// the token it actually receives.
+export async function cloudTalk(path, body) {
   if (sessionStatus() !== 'signed_in') return signIn;
   if (body.team !== accountVersion(signedInMember()?.id)) return otherAccount;
   try {
-    return await api('POST', '/api/chats', { body, headers: { origin: cloudUrl() } });
+    // Amp gets 20 seconds to start an agent, and its answer must not be lost here.
+    return await api('POST', path, { body, headers: { origin: cloudUrl() }, timeoutMs: 30_000 });
   } catch (error) {
-    return refusal(error);
+    // Only the person can help here, on their account page.
+    return { ...refusal(error), ...(error.code === 'not_connected' && { reason: error.code }) };
   }
 }
 

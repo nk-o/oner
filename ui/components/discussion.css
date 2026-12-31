@@ -84,3 +84,20 @@
 .o-thread-notes .comment { overflow-wrap: anywhere; }
 .o-sheet .o-thread-find { flex: none; min-height: 42px; }
 .o-sheet .o-thread-find button { display: none; }
+
+/* A conversation with the person's agent */
+.o-run-lines { display: flex; flex-direction: column; gap: 14px; }
+.o-run-lines .prose { font-size: 15px; line-height: 1.52; margin: 0; overflow-wrap: anywhere; }
+.o-run-lines > section > header { display: flex; align-items: center; gap: 8px; margin-bottom: 4px; }
+.o-run-lines b { font-weight: 540; }
+.o-run-lines small { color: var(--quiet); font-size: 13px; }
+.o-run-lines > .o-more { align-self: center; }
+.o-run-me { align-self: flex-end; max-width: min(560px, 86%); padding: 10px 15px; border-radius: 18px 18px 6px 18px; background: var(--fill1); }
+.o-run-me[data-busy] { opacity: .6; }
+.o-run-other { padding-left: 14px; box-shadow: inset 2px 0 var(--line); }
+.o-run-other .prose { color: var(--quiet); font-size: 14px; }
+.o-run-lines > .o-live { font-size: 14px; }
+.o-run-says { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; font-size: 14px; }
+.o-run-says > .o-chip { color: var(--ink); }
+.o-run-says a { text-decoration: underline; text-underline-offset: 2px; }
+.o-composer > span.o-type { pointer-events: none; }

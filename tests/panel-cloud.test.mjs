@@ -121,6 +121,13 @@ test('sign-in from Settings, then team projects, records and comments come from 
   assert.equal((await chat('other-account', panelId)).status, 409);
   assert.deepEqual((await chat(version, panelId)).body.rooms, [{ id: 'general', name: 'General' }]);
   assert.deepEqual((await state()).calls.slice(beforeChat), ['POST /api/chats']);
+  // What a person does with their agents goes the same way, and only their account page helps once Amp is not connected.
+  const talk = (team, profile, record = recordSeed.uuid) => post('/api/runs', { action: 'talk', team, record }, { 'X-Profile': profile });
+  assert.equal((await talk(version, 'other-profile')).status, 409);
+  assert.equal((await talk('other-account', panelId)).status, 409);
+  assert.equal((await talk(version, panelId)).body.state, 'idle');
+  const { status: refused, body: { reason, error } } = await talk(version, panelId, randomUUID());
+  assert.deepEqual([refused, reason, error], [409, 'not_connected', 'Connect Amp in your account first']);
   const otherAccount = await post('/api/projects', { action: 'comment', uuid: recordSeed.uuid, id: randomUUID(), text: 'From an old tab.', project: team, team: 'v' });
   assert.equal(otherAccount.status, 409);
   assert.equal((await state()).records[recordSeed.uuid].comments.length, 1);

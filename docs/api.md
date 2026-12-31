@@ -24,7 +24,7 @@ The page has the same addresses on this computer, in Oner Cloud and, after `oner
 | `/group/<name>-<digits>`, with a list as `/backlog` after it | The records of every project the person keeps in a group. |
 | `/task/<id>/<title>`, `/doc/<id>/<title>` | A team record by its id, such as `ONER-30`, or its uuid. |
 | `/local/task/<id>/<title>`, `/local/doc/<id>/<title>` | A personal record. Its id can be the same as a team record's. |
-| `/chats`, `/chats?room=<id>&thread=<id>&message=<id>` | Team chats. `room` selects a channel or direct conversation. Optional `thread` selects a root message, `message` a message in the selected feed. A task link with `#discussion` opens its discussion. |
+| `/chats`, `/chats?room=<id>&thread=<id>&message=<id>` | Team chats. `room` selects a channel or direct conversation. Optional `thread` selects a root message, `message` a message in the selected feed. A task link with `#discussion` opens its discussion, and one with `#agent` the person's conversation with their agent. |
 | `/settings`, `/settings/<section>` | Settings. |
 
 The words of a name or title only help people read the address: any words, or none, open the same page, which then
@@ -37,7 +37,7 @@ Before 0.20 every page was `/projects` with a query, such as
 ## App API
 
 The page reads its token from `<meta name="token">` and its profile from
-`<meta name="draft-profile">`. Every write sends `X-Token`; `/api/projects` and `/api/chats` also send
+`<meta name="draft-profile">`. Every write sends `X-Token`; `/api/projects`, `/api/chats` and `/api/runs` also send
 `X-Profile`. The local server binds to 127.0.0.1 and refuses any other `Host`.
 
 Every account on a computer can reach 127.0.0.1, so the local server answers only a browser that
@@ -66,6 +66,7 @@ needs the cookie, answers the text whose SHA-256 the page came with.
 | `GET /api/projects?images=1` | `{ imageRevision }`, which changes when a local logo or avatar does. |
 | `POST /api/projects` | One change, below. `{ uuid }` or `{ id }` on success, else `{ status, reason, error, conflicts? }`. |
 | `POST /api/chats` | One chat action, below. Available only when the signed-in workspace advertises `chats: true`. |
+| `POST /api/runs` | What the person does with their own agents in Amp, below. Available only when the snapshot's `amp` is not `null`. |
 | `POST /api/project-media?uuid=&project=` | A file body (image or video up to 50 MiB). `?team=<version>` sends it to Oner Cloud. Answers `{ href }`. |
 | `GET /project-media/personal/<sha256>.<ext>`, `GET /cloud-files/<key>` | A local or team file, with range requests. |
 | `GET /api/cloud`, `POST /api/cloud {action: login|logout}` | `{ status: signed_in|signed_out|expired, address, member, signing? }`. |
@@ -86,7 +87,7 @@ The snapshot (`Snapshot` in `ui/components/model.ts`):
   items: { uuid, id, project, title, description, kind, bucket, status, assignee?, creator?,
            executor?, priority?, plan?, groupTitle?, place?, visibleTo?, canHide?, comments[], attachments?, createdAt?, updatedAt?, scope?, shared? }[];
   workspaces: Record<scope, { name, version, people, avatars, readOnly?, writer?, members?, memberId?, owner?, chats? }>;
-  projectAliases: Record<string, string>; agents?: ('claude' | 'codex')[];
+  projectAliases: Record<string, string>; agents?: ('claude' | 'codex')[]; amp?: Record<string, string> | null;
 }
 ```
 
@@ -296,6 +297,31 @@ Only in Oner Cloud. The snapshot's `proposals` lists open changes on records thi
 when the agent proposes the change. Accepting it checks those values, applies the edit as the
 person and leaves an agent note with the reason and who proposed and confirmed it. Undo edits
 the record back. Undo of a rejection reopens the proposal instead.
+
+### Agents in Amp
+
+Only in Oner Cloud. The snapshot's `amp` holds the addresses of this member's own Amp threads by record
+uuid, and is `null` until they connect Amp on `/account#amp`. An Oner Cloud from before it leaves it out,
+and the page then only opens agents elsewhere. The conversation stays in Amp and is never in the snapshot.
+
+`POST /api/runs` takes `{ action, team, record, ... }`, with `team` the workspace's `version` and `record` a
+uuid. A refusal answers `{ status, reason, error }`; `reason: "not_connected"` means only a new access token helps.
+
+| `action` | Fields | Answer |
+| --- | --- | --- |
+| `start` | `operation`, `agent` (`amp` or `claude`), `prompt`, `project?`, a project in Amp that the record's project names | `{ url }`. The record goes to `In progress` and shows Working. A record another agent works on answers 409. |
+| `talk` | `cursor?` | `{ url, state, entries, cursor, more }` of the newest thread. |
+| `say` | `url`, `operation`, `text` | `{ id }` of the message. The same `operation` adds it once. |
+| `stop` | `url` | `{}`. Stops the agent and ends its sessions on the record. |
+| `answer` | `answer`, the id of the comment that answered | `{ told }`, whether the thread that asked has got the answer. |
+
+`state` is `starting`, `working`, `idle`, `awaiting_approval`, `error` or `archived`. An entry is
+`{ id, by, text, steps, at }`: `by` is `me`, `agent` or `other`, which stands for coworkers, automations and
+other threads, and `steps` counts the tool calls of an agent's turn. Reading on from `cursor` may repeat
+entries with newer text, so they replace the ones of the same `id`. `more` says there is more to read at once.
+
+A start is never retried on its own, because Amp makes a thread for each call. When Amp gives no clear
+answer the refusal says to look there first.
 
 ### Team chats
 

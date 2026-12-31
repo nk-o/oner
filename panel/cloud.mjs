@@ -194,7 +194,7 @@ export async function api(method, path, { query, body, headers, timeoutMs, held,
     if (response.status === 401) throw signInAgain();
     if (response.status === 304 && last) return last.data;
     if (!response.ok) {
-      const error = data?.error ?? {};
+      const error = typeof data?.error === 'string' ? { message: data.error, code: data.reason } : data?.error ?? {};
       throw new CloudRefusal(error.message ?? `Oner Cloud answered ${response.status}.`, { status: response.status, code: error.code, details: error.details });
     }
     if (held) Object.assign(held, { of: response.headers.has('etag') ? of : undefined, tag: response.headers.get('etag'), data });

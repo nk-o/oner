@@ -2,6 +2,7 @@ import { Fragment, useContext, useLayoutEffect, useRef, useState, type ReactNode
 import { ChevronDown, X } from 'lucide-react';
 import { ShareToChat } from './chat-task';
 import { Pop, single, Tip } from './controls';
+import { useDesk } from './desk';
 import { Comment } from './detail';
 import { Glyph } from './glyphs';
 import { Icon } from './icons';
@@ -9,25 +10,30 @@ import { closeInTime } from './message-time.mjs';
 import { clean, useProjects, when, type Comment as Entry, type RecordItem } from './model';
 import { scroller } from './overview';
 import { Agent, Initial } from './rows';
+import { useRun } from './run';
+import { Spin } from './list';
 import { Phone } from './sheet';
 
 // The tab belongs to this visit, not to another page. In particular, leave the history
 // entry's record, the list behind it and the editor (including its undo stack) alone.
-export function useTaskTabs(paper: boolean) {
-  const [discussion, set] = useState(location.hash === '#discussion');
-  const discussing = !paper && discussion, position = useRef(0);
-  function select(on: boolean) {
-    if (paper || on === discussing) return;
-    history.replaceState(history.state, '', location.pathname + location.search + (on ? '#discussion' : ''));
-    set(on);
+export type View = 'task' | 'agent' | 'discussion';
+const look = () => (['agent', 'discussion'] as const).find(view => location.hash === '#' + view) ?? 'task';
+export function useTaskTabs(item: RecordItem, paper: boolean) {
+  const {thread, launch} = useRun(item), runs = !paper && !!(thread || launch);
+  const [chosen, set] = useState<View>(look), position = useRef(0);
+  const view = paper || chosen === 'agent' && !runs ? 'task' : chosen;
+  function select(to: View) {
+    if (paper || to === view) return;
+    history.replaceState(history.state, '', location.pathname + location.search + (to === 'task' ? '' : '#' + to));
+    set(to);
   }
   useLayoutEffect(() => {
     const page = scroller();
     if (!page || paper) return;
-    const read = () => set(location.hash === '#discussion');
-    const posted = () => select(true);
+    const read = () => set(look());
+    const posted = () => select('discussion');
     const remember = () => { position.current = page.scrollTop; };
-    if (!discussing) {
+    if (view === 'task') {
       page.scrollTop = position.current;
       page.addEventListener('scroll', remember);
     }
@@ -38,21 +44,24 @@ export function useTaskTabs(paper: boolean) {
       page.removeEventListener('comment-posted', posted);
       removeEventListener('hashchange', read);
     };
-  }, [discussing, paper]);
-  return {discussing, select};
+  }, [view, paper]);
+  return {view, runs, starting: !!launch && !launch.problem, select};
 }
 
-export function TaskTabs({item, discussing, select}: {item: RecordItem} & ReturnType<typeof useTaskTabs>) {
-  const count = item.comments.filter(c => !c.agentActivity).length;
+export function TaskTabs({item, view, runs, starting, select}: {item: RecordItem} & ReturnType<typeof useTaskTabs>) {
+  const {isMe} = useDesk(), count = item.comments.filter(c => !c.agentActivity).length, views: View[] = runs ? ['task', 'agent', 'discussion'] : ['task', 'discussion'];
+  const tab = (name: View) => ({type: 'button', role: 'tab', id: name + '-tab', 'aria-controls': name === 'task' ? 'task-text' : 'task-' + name,
+    'aria-selected': view === name, tabIndex: view === name ? 0 : -1, onClick: () => select(name)} as const);
   return <div className="o-task-tabs" role="tablist" aria-label="Task view" onKeyDown={event => {
     if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key) || event.altKey || event.metaKey || event.ctrlKey) return;
     event.preventDefault();
-    const on = event.key === 'End' || event.key !== 'Home' && !discussing;
-    document.getElementById(on ? 'discussion-tab' : 'task-tab')?.focus({preventScroll: true});
-    select(on);
+    const at = views.indexOf(view), to = views.at(event.key === 'Home' ? 0 : event.key === 'End' ? -1 : event.key === 'ArrowLeft' ? at - 1 : (at + 1) % views.length)!;
+    document.getElementById(to + '-tab')?.focus({preventScroll: true});
+    select(to);
   }}>
-    <button type="button" role="tab" id="task-tab" aria-controls="task-text" aria-selected={!discussing} tabIndex={discussing ? -1 : 0} onClick={() => select(false)}>Task</button>
-    <button type="button" role="tab" id="discussion-tab" aria-controls="task-discussion" aria-selected={discussing} tabIndex={discussing ? 0 : -1} onClick={() => select(true)}>
+    <button {...tab('task')}>Task</button>
+    {runs && <button {...tab('agent')}>Agent{(starting || item.working && isMe(item.working.holder)) && <Spin/>}</button>}
+    <button {...tab('discussion')}>
       Discussion{(!item.shared || item.whole) && <span>{count}</span>}
     </button>
   </div>;
@@ -109,7 +118,7 @@ function joins(previous: Entry | undefined, current: Entry) {
 
 /** Stay at the latest through a late record, Markdown, media or a growing composer. Once
  * the person scrolls up, only coming back to the end or sending a comment follows again. */
-function useFollow(query: string, clear: () => void) {
+export function useFollow(query: string, clear: () => void) {
   useLayoutEffect(() => {
     const page = scroller()!;
     let follow = !query;

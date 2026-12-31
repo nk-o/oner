@@ -80,6 +80,8 @@ export type Snapshot = {
   projectAliases: Record<string, string>; me: string; warning?: string;
   /** This person's own order of work and notes; an Oner Cloud from before them sends neither. */
   next?: {uuid: string; scope?: string}[]; notes?: Note[]; proposals?: Proposal[];
+  /** This person's own threads in Amp by the uuid of a team record; null until they connect Amp. An Oner Cloud from before it sends none. */
+  amp?: Record<string, string> | null;
   /** The groups of projects, and where a project or a group stands for this person by its id: their own place, else the team's. */
   groups?: Group[]; order?: Record<string, Rank>; teamOrder?: Record<string, Rank>;
   /** Agents installed on this computer that can file requests; Oner Cloud's page has none. */

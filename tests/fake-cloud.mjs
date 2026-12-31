@@ -81,6 +81,9 @@ function api(method, url, body, bytes, type, headers, origin) {
   }
   if (path === '/api/projects' && method === 'GET' && headers['x-profile'] !== undefined) return snapshot(origin, q);
   if (path === '/api/chats' && method === 'POST' && headers.origin === origin && body.action === 'list') return { body: { rooms: [{ id: 'general', name: 'General' }] } };
+  // The page gets these refusals with a reason and plain text, unlike those of the public API.
+  if (path === '/api/runs' && method === 'POST' && headers.origin === origin) return state.records[body.record] ? { body: { url: 'https://ampcode.com/threads/T-1', state: 'idle', entries: [], cursor: null, more: false } } :
+    { status: 409, body: { status: 409, reason: 'not_connected', error: 'Connect Amp in your account first' } };
   if (path === '/api/me' && method === 'PATCH') {
     if (body.name === 'Robin Member') return refuse(409, 'name_taken', 'Someone else here is already called Robin Member');
     for (const rec of Object.values(state.records)) {

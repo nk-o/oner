@@ -139,7 +139,7 @@ function Facts({item, fields, editable, focus}: {item: RecordItem; fields: Field
   const {subtasks, items, projectFor} = useProjects(), headings = useHeadings(item), far = useOutOfSight(item), paper = isDocument(item.kind);
   const parts = subtasks(item), ready = parts.filter(closed).length;
   function showParts() {
-    focus.select(false);
+    focus.select('task');
     requestAnimationFrame(() => reach(document.querySelector('.o-task .subtask-list')));
   }
   function drop(event: MouseEvent<HTMLElement>, part: Branch) {
@@ -166,7 +166,7 @@ function Facts({item, fields, editable, focus}: {item: RecordItem; fields: Field
     {about && (!!touches.length || editable && add) && <section><h3>Also touches</h3><div className="o-box">{touches.map(p => <div key={p.id} className="o-line-fact" title={pathName(p)}><Sign part={p}/><span>{p.name}{p.parent && <small>{p.path.at(-2)!.name}</small>}</span>
       {editable && <button className="o-act" aria-label={'Remove ' + p.name} onClick={event => drop(event, p)}><Glyph name="none"/></button>}</div>)}
       {editable && add && <Chip field={add}/>}</div></section>}
-    {!late && <>{!item.question && (paper ? far : !focus.discussing) && <Latest item={item} discuss={() => focus.select(true)}/>}
+    {!late && <>{!item.question && (paper ? far : focus.view === 'task') && <Latest item={item} discuss={() => focus.select('discussion')}/>}
       <Ties item={item}/>
       <section className="o-last"><Dates item={item}/><Imported item={item}/></section></>}
   </>;
@@ -175,19 +175,19 @@ function Facts({item, fields, editable, focus}: {item: RecordItem; fields: Field
 export function OnPage({item}: {item: RecordItem}) {
   const {canEdit} = useDesk(), {docked} = useBeside(), editable = canEdit(item);
   const fields = useFields([item]), paper = isDocument(item.kind), stand = paper ? fields.section : fields.status, gone = useGone(item);
-  const focus = useTaskTabs(paper);
+  const focus = useTaskTabs(item, paper);
   // The line has room for one of the two, so the status of a document takes the place of its section once it says something.
   const alone = !docked && (paper && !idle(item) ? fields.status : stand), back = chatPage ? 'Chats' : tabs[place.tab];
   return <section className="o-task" aria-label={item.title}>
     <header className="o-lead" data-alone={!docked || undefined}>
       <button type="button" className="o-pill o-return" aria-label={'Back to ' + back} onClick={() => leave(item)}><ArrowLeft size={17}/><span>{back}</span></button>
       {!docked && <span className="o-id" title={oddities(item, editable) || undefined}>{editable ? <Chip className="o-type-chip" field={{...fields.kind, icon: <Kind kind={item.kind} size={22}/>}}/> : <Kind kind={item.kind} size={22}/>}<small>{item.id}</small><Private item={item} sign/></span>}
-      <span className="o-again" data-on={gone && !focus.discussing || undefined} aria-hidden="true">{item.title}</span>
+      <span className="o-again" data-on={gone && focus.view === 'task' || undefined} aria-hidden="true">{item.title}</span>
       {!paper && <TaskTabs item={item} {...focus}/>}
       <span className="o-does"><Unsaved/>{alone && (editable ? <Chip className="o-stand" field={alone} arrow/> : <Fact className="o-stand" field={alone}/>)}
         <Does item={item}/>{!docked && <Handover item={item}/>}<RowMenu item={item} label="More actions" beside={docked}/></span>
     </header>
-    <div className="o-above">{!focus.discussing && <PartOf item={item}/>}{!docked && <AtWork item={item}/>}</div><Text item={item} discussing={focus.discussing}/><Waiting item={item}/>
+    <div className="o-above">{focus.view === 'task' && <PartOf item={item}/>}{!docked && focus.view !== 'agent' && <AtWork item={item}/>}</div><Text item={item} view={focus.view}/><Waiting item={item}/>
     <InBeside><header><Handover item={item}/></header><Identity item={item} fields={fields} stand={stand} editable={editable}/><Facts item={item} fields={fields} editable={editable} focus={focus}/></InBeside>
   </section>;
 }

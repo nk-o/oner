@@ -1,5 +1,5 @@
 import { signedInClient, signedInMember } from '../panel/cloud.mjs';
-import { accountVersion, cloudChat } from '../panel/cloud-projects.mjs';
+import { accountVersion, cloudTalk } from '../panel/cloud-projects.mjs';
 
 // One observer for the whole app, even with all the Mac windows closed. Incoming ids increase
 // across feeds. The unread count alone can stay the same when another device reads a message.
@@ -33,7 +33,7 @@ export function chatNotifications({ badge, reading, show, changed }) {
     const team = accountVersion(signedInMember()?.id);
     pending = true;
     try {
-      const { feeds, status } = await cloudChat({ action: 'unread', team });
+      const { feeds, status } = await cloudTalk('/api/chats', { action: 'unread', team });
       if (again || current !== signedInClient() || current !== client) return;
       if ([401, 403, 409].includes(status)) {
         retryAt = status === 403 ? Infinity : Date.now() + 60_000;

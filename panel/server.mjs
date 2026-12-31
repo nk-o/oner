@@ -13,7 +13,7 @@ import { fileURLToPath } from 'node:url';
 import { admitted, cookieHeader, letIn, pageKey, pageProof, proof, useLink, wait } from './access.mjs';
 import { askAgent, installedAgents } from './agent.mjs';
 import { cloudUrl, signedInMember } from './cloud.mjs';
-import { cloudAction, cloudChat, cloudComments, cloudFile, cloudProjects, cloudRecord, cloudScope, cloudStatus, cloudUpload, cloudWorkspace, cloudWrite } from './cloud-projects.mjs';
+import { cloudAction, cloudComments, cloudFile, cloudProjects, cloudRecord, cloudScope, cloudStatus, cloudTalk, cloudUpload, cloudWorkspace, cloudWrite } from './cloud-projects.mjs';
 import { moveProject } from './cloud-move.mjs';
 import { imageAction, keepAvatar, privateImageRevision, projectImage, unsentAvatar } from './project-images.mjs';
 import { maxUpload } from './project-media.mjs';
@@ -131,7 +131,7 @@ async function snapshot(params) {
   const { aliases, ...rest } = personal;
   const items = [...personal.items, ...(cloud.items ?? [])];
   return {
-    ...rest, agents: installedAgents(), next: [...(cloud.next ?? []), ...personal.next], notes: [...(cloud.notes ?? []), ...personal.notes],
+    ...rest, agents: installedAgents(), amp: cloud.amp, next: [...(cloud.next ?? []), ...personal.next], notes: [...(cloud.notes ?? []), ...personal.notes],
     imageRevision: privateImageRevision(), projects: [...personal.projects, ...(cloud.projects ?? [])], proposals: cloud.proposals,
     groups: [...personal.groups, ...(cloud.groups ?? [])], order: { ...cloud.order, ...personal.order }, teamOrder: cloud.teamOrder, items, projectAliases: aliases,
     workspaces: cloud.workspaces ?? {}, cloud: cloud.status, cloudUrl: cloudUrl(), cloudUnavailable: cloud.unavailable, warning: [personal.warning, cloud.warning].filter(Boolean).join(' ') || undefined,
@@ -142,6 +142,9 @@ async function snapshot(params) {
 // leaves, and opens a link of `oner` anew; other pages may hold something typed.
 const leave = `oninstall = () => skipWaiting();
 onactivate = event => event.waitUntil(registration.unregister().then(() => clients.matchAll({ type: 'window' })).then(all => Promise.all(all.filter(one => new URL(one.url).searchParams.has('key')).map(one => one.navigate(one.url)))));`;
+
+// What people say to each other and to their agents goes to Oner Cloud as it is.
+const talks = new Set(['/api/chats', '/api/runs']);
 
 function handler(port) {
   const hosts = new Set([`127.0.0.1:${port}`, `localhost:${port}`]);
@@ -173,7 +176,7 @@ function handler(port) {
         const { id, hash } = wait(port);
         return send(res, 401, locked.replace('__WAIT__', id).replace('__HASH__', hash), 'text/html; charset=utf-8');
       }
-      if ((path === '/api/chats' || path === '/api/projects' && req.headers['x-profile'] !== undefined) && req.headers['x-profile'] !== panelId) {
+      if ((talks.has(path) || path === '/api/projects' && req.headers['x-profile'] !== undefined) && req.headers['x-profile'] !== panelId) {
         return send(res, 409, { profileChanged: true, error: 'Waiting for the original Projects panel to reconnect.' });
       }
       if (req.method !== 'GET') {
@@ -222,10 +225,10 @@ function handler(port) {
         if (!body && !url.searchParams.has('images')) return sendTagged(req, res, JSON.stringify(result), 'application/json');
         return send(res, result.status ?? 200, result);
       }
-      if (path === '/api/chats' && req.method === 'POST') {
+      if (talks.has(path) && req.method === 'POST') {
         const body = await readBody(req, 1_000_000);
         if (body === null) return send(res, 413, { error: 'Message exceeds 1 MB.' });
-        const result = await cloudChat(body);
+        const result = await cloudTalk(path, body);
         return send(res, result.status ?? 200, result);
       }
       if (path === '/api/agent' && req.method === 'POST') {

@@ -231,6 +231,15 @@ the session has no address. The others read on the card who continues. A closed 
 Start. On a page narrower than 800px it is one round button that opens the menu, so the line of a record keeps its
 status, Mark done and More actions.
 
+Once the person has connected Amp, Start runs Amp or Claude Code there itself, and the menu keeps the others as
+Open. The conversation is a third tab, Agent, between Task and Discussion (`run.tsx`). It is the person's own and shows only
+on tasks where an agent of theirs works or has worked. It opens the moment they press Start, before Amp has answered, with
+the prompt they sent. Their words stand at the right in a soft bubble, the agent's across the column under its
+name, and what others or automations wrote is quieter behind a line. Tool calls are one line that counts the
+steps. The input at the bottom writes to the agent while this tab is open and shows its logo, with Stop beside Send
+while it works. A refused start or message says why, next to what helps: Try again, Connect Amp or Open in Amp, and a
+refused message returns to the input. Several picked tasks start one by one; those that need a repository choice first are left out.
+
 ## The input and the agent
 
 One input stays at the bottom of every page. On an open record it comments, and the switch at its

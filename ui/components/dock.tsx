@@ -13,6 +13,8 @@ import { useFields } from './fields';
 import { Glyph } from './glyphs';
 import { cap, kept as keep, opened, place, recordKey, useProjects, type RecordItem } from './model';
 import { Kind, Private, ProjectPicker } from './rows';
+import { useAgentBox } from './run';
+import { useStartAll } from './start';
 import { usePanel } from './store';
 import { useView } from './view';
 
@@ -29,12 +31,13 @@ export function Toast() {
 
 function Bulk({list}: {list: RecordItem[]}) {
   const {clear, toNext, patch, set, family, canQueue} = useDesk();
-  const ready = list.filter(canQueue);
+  const ready = list.filter(canQueue), start = useStartAll(list);
   const inside = family(list).length - list.length;
   const fields = useFields(list, clear), papers = list.some(paper), one = list.every(i => i.scope === list[0].scope);
   return <div className="o-composer o-bulk" role="toolbar" aria-label="Change selected"><b>{list.length} selected{inside > 0 && <small> and {inside} open subtasks</small>}</b>
     {!papers && <><button type="button" className="o-chip" onClick={() => { void set(list, 'status', 'Done'); clear(); }}><Glyph name="done" size={17}/>Done</button>
-      {!!ready.length && <button type="button" className="o-chip" onClick={() => { void toNext(ready); clear(); }}><Glyph name="up" size={17}/>Do next</button>}</>}
+      {!!ready.length && <button type="button" className="o-chip" onClick={() => { void toNext(ready); clear(); }}><Glyph name="up" size={17}/>Do next</button>}
+      {start && <button type="button" className="o-chip" onClick={() => { start.run(); clear(); }}><Glyph name="prompt" size={17}/>{start.label}</button>}</>}
     {[fields.status, fields.priority, fields.assignee].map(field => <Chip key={field.key} field={{...field, text: field.label}} name={field.label + ' of the picked'}/>)}
     {one && <Chip field={{...fields.project, text: 'Project'}} name="Project of the picked"/>}
     {fields.about && <Chip field={{...fields.about, text: 'Part'}} name="Part of the picked"/>}
@@ -153,7 +156,7 @@ export function Dock({toast}: {toast: boolean}) {
   const page = usePanel(state => state.page), box = useRef<HTMLDivElement>(null), line = useRef<HTMLDivElement>(null);
   // A record opens on its own discussion; a switch to adding holds until another one opens.
   const [asked, ask] = useState('');
-  const about = opened && item && !item.readOnly ? item : undefined, adding = !about || asked === page;
+  const about = opened && item && !item.readOnly ? item : undefined, talk = useAgentBox(about), adding = !talk && (!about || asked === page);
   function turn(adding: boolean) {
     // The field is there at once, so letters typed right after the switch land in it.
     flushSync(() => ask(adding ? page : ''));
@@ -195,5 +198,5 @@ export function Dock({toast}: {toast: boolean}) {
       agency.choose(name);
     }} : agency}/>;
   return <div ref={box} className="o-dock">{toast && <Toast/>}<div ref={line}>{!picked.length && <Jobs agency={agency}/>}
-    <div className="o-line">{picked.length ? <Bulk list={picked}/> : adding ? <Composer agency={agency} written={written} marked={marked} start={start} to={to} mode={mode}/> : <CommentBox key={page} item={about} start={start}/>}</div></div></div>;
+    <div className="o-line">{picked.length ? <Bulk list={picked}/> : adding ? <Composer agency={agency} written={written} marked={marked} start={start} to={to} mode={mode}/> : <CommentBox key={page + (talk ? ' agent' : '')} item={about!} start={start} agent={talk}/>}</div></div></div>;
 }

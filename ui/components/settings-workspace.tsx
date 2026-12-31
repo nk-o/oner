@@ -12,7 +12,7 @@ export function Cloud({forChats = false}: {forChats?: boolean}) {
   const [state, setState] = useState<CloudState>();
   const [busy, setBusy] = useState(false);
   const [failure, setFailure] = useState('');
-  const account = usePanel(state => state.data?.account);
+  const account = usePanel(state => state.data?.account), amp = usePanel(state => state.data?.amp);
   const waiting = Boolean(state?.signing && !state.signing.error);
   async function act(body?: { action: 'login' | 'logout' }) {
     setBusy(true);
@@ -47,6 +47,7 @@ export function Cloud({forChats = false}: {forChats?: boolean}) {
     {state && <div className="actions">
       {state.status === 'signed_in' ? <button className="o-chip" id="cloud-sign-out" disabled={busy} onClick={() => act({ action: 'logout' })}>Sign out</button> : signIn}
       {state.status === 'signed_in' ? <a href={state.address + '/account'} target="_blank" rel="noopener">Manage sign-ins</a> : link}
+      {state.status === 'signed_in' && amp === null && <a href={state.address + '/account#amp'} target="_blank" rel="noopener">Connect Amp</a>}
     </div>}
     {error}
   </>;
