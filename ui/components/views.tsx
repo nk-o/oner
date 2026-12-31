@@ -12,7 +12,7 @@ import { Documents } from './documents';
 import { Asked, Calm, Fold, Live, Place, Row, Section, typeNames, typeOf, useBelow, type Type } from './list';
 import { clean, opened, place, placePath, recordKey, recordPath, tabName, tabs, useProjects, type Pending, type RecordItem, type Tab } from './model';
 import { pathName } from './parts';
-import { confirmText, Review } from './review';
+import { confirmText, Review, settledText } from './review';
 import { Art, Agent, Initial, Kind, Mark } from './rows';
 import { Status } from './status';
 import { Phone, Sheet, useSheet, useSheetButton } from './sheet';
@@ -36,10 +36,10 @@ function Waiting({list, home, changes, review}: {list: RecordItem[]; home: boole
       <Agent name={group[0].executor} size={20}/><span>{confirmText(group.length)} in {projectLabel(projectFor(id)!)}</span><ArrowRight size={16}/></button>)}</Section>;
 }
 
-function Today({changes, review}: Proposals) {
+function Today({changes, review, settled, look}: Proposals & {settled: number; look: () => void}) {
   const {items, project} = useProjects();
   const {here, theirs, next, pile, backlog, isMe} = useDesk();
-  const home = !project, mine = !!place.person && isMe(place.person);
+  const button = useSheetButton(), home = !project, mine = !!place.person && isMe(place.person);
   const shown = items.filter(here);
   const rank = (i: RecordItem) => i.question ? 0 : i.status === 'Needs decision' ? 1 : 2;
   // What waits on a person waits on the one reading, whoever it is assigned to.
@@ -56,6 +56,7 @@ function Today({changes, review}: Proposals) {
     {quiet && <Calm title={place.person && !mine ? place.person + ' has nothing on the list' : 'Nothing is waiting on you'}
       text={ideas.length ? 'Pick what to do next.' : 'Add a task below.'}/>}
     {!!ideas.length && <Section title="From the backlog">{ideas.map(i => <Row key={recordKey(i)} item={i} home={home}/>)}</Section>}
+    {!!settled && <button type="button" className="o-more o-settled" {...button} onClick={look}>{settledText(settled)}<ArrowRight size={14}/></button>}
     {!!done.length && <a className="o-more" href={placePath({...place, tab: 'history'})}>{done.length} finished since {since}<ArrowRight size={14}/></a>}
   </>;
 }
@@ -149,16 +150,18 @@ function History({aside}: {aside: boolean}) {
 const Aside = ({on, children}: {on: boolean; children: ReactNode}) => <div className="o-aside" data-away={on || undefined} inert={on}><div>{children}</div></div>;
 
 export function View({aside}: {aside: boolean}) {
-  const {project, group, projects, pending} = useProjects();
-  const {here, decides, isMe, canEdit, writable} = useDesk(), [review, setReview] = useState<string>();
+  const {project, group, projects, pending, settled} = useProjects();
+  const {here, decides, isMe, canEdit, writable} = useDesk(), [review, setReview] = useState<string>(), [looks, look] = useState(false);
   if (place.tab === 'product') return project ? <ProductView/> : place.view === 'growth' ? <ProductsGrowth/> : <Products/>;
   if (group && !projects.some(p => p.group === group.id)) return <Calm title="No projects in this group yet" text="Drag one to it in the list, or move one from its menu."/>;
   if (place.tab === 'documents') return <Documents/>;
   if (place.tab === 'history') return <History aside={aside}/>;
   const today = place.tab === 'today';
   const changes = pending.filter(p => here(p.item) && (today ? decides(p) && (!place.person || isMe(place.person)) : canEdit(p.item) && writable.some(project => project.id === p.project)));
-  return <>{today ? <Today changes={changes} review={setReview}/> : <Backlog aside={aside} changes={changes} review={setReview}/>}
-    <Review open={!!review && !opened} changes={review === '*' ? changes : changes.filter(p => p.project === review)} close={() => setReview(undefined)}/></>;
+  const own = today ? settled.filter(p => here(p.item) && decides(p) && (!place.person || isMe(place.person))) : [];
+  return <>{today ? <Today changes={changes} review={setReview} settled={own.length} look={() => look(true)}/> : <Backlog aside={aside} changes={changes} review={setReview}/>}
+    <Review open={!!review && !opened} changes={review === '*' ? changes : changes.filter(p => p.project === review)} close={() => setReview(undefined)}/>
+    <Review open={looks && today && !opened} settled changes={own} close={() => look(false)}/></>;
 }
 
 export function Tabs() {

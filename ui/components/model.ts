@@ -79,7 +79,7 @@ export type Snapshot = {
   projects: Project[]; workspaces: Record<string, Workspace>; items: RecordItem[]; people: string[];
   projectAliases: Record<string, string>; me: string; warning?: string;
   /** This person's own order of work and notes; an Oner Cloud from before them sends neither. */
-  next?: {uuid: string; scope?: string}[]; notes?: Note[]; proposals?: Proposal[];
+  next?: {uuid: string; scope?: string}[]; notes?: Note[]; proposals?: Proposal[]; /** What agents changed themselves in the last days, while it can be put back. */ settled?: Proposal[];
   /** This person's own threads in Amp by the uuid of a team record; null until they connect Amp. An Oner Cloud from before it sends none. */
   amp?: Record<string, string> | null;
   /** The groups of projects, and where a project or a group stands for this person by its id: their own place, else the team's. */
@@ -275,12 +275,13 @@ function readRecords(data: Snapshot) {
   const linked = new Set(data.projects.flatMap(p => (p.related ?? []).filter(projectFor).flatMap(id => [p.id, id])));
   const products = data.projects.some(p => p.mapped) ? data.projects.filter(p => p.mapped || linked.has(p.id)) : [];
   const growing = (project?: Project) => !!(project ? project.weeks : products.some(p => p.mapped && p.weeks));
-  const byRecord = data.proposals?.length && new Map(items.map(i => [recordKey(i), i]));
-  const pending = (data.proposals ?? []).flatMap(p => {
+  const byRecord = (data.proposals?.length || data.settled?.length) && new Map(items.map(i => [recordKey(i), i]));
+  const withItem = (list: Proposal[] = []): Pending[] => list.flatMap(p => {
     const item = byRecord && byRecord.get(recordKey(p));
     return item && item.project === p.project ? [{...p,item}] : [];
   });
-  return { ...data, items, originals, maps, products, growing, pending, account, avatarOf, workspace, workspaceLabel, roster, readers, personSuffix,
+  const pending = withItem(data.proposals), settled = withItem(data.settled);
+  return { ...data, items, originals, maps, products, growing, pending, settled, account, avatarOf, workspace, workspaceLabel, roster, readers, personSuffix,
     projectFor, resolveProject, groupFor, resolveGroup, named, projectSuffix, projectLabel, subtasks, parentOf, fold };
 }
 

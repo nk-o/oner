@@ -225,6 +225,8 @@ a.o-more { width: fit-content; }
 .o-more .lucide-chevron-down { transition: rotate .15s; }
 .o-more[aria-expanded=true] .lucide-chevron-down { rotate: 180deg; }
 .o-section ~ .o-more { margin: 24px 0 0 -10px; }
+.o-settled { display: flex; width: fit-content; }
+.o-section ~ .o-settled + .o-more { margin-top: 2px; }
 .o-art { position: relative; display: grid; place-items: center; flex: none; }
 .o-art > i { position: absolute; right: -5px; bottom: -4px; display: grid; place-items: center; width: 17px; height: 17px; border-radius: 50%; background: #fff; box-shadow: 0 0 0 1px #0000001a; color: var(--quiet); }
 .o-art svg.badge { display: block; }

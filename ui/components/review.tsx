@@ -13,6 +13,7 @@ import { Sheet, useHeld, useSheet } from './sheet';
 import { Status } from './status';
 
 export const confirmText = (n: number) => n + (n === 1 ? ' change' : ' changes') + ' to confirm';
+export const settledText = (n: number) => n + ' changed by agents this week';
 const headingOf = ({length}: Pending[]) => length ? confirmText(length) : 'Changed meanwhile';
 
 const rowsOf = (panel: RefObject<HTMLElement | null>) => [...panel.current!.querySelectorAll('article')];
@@ -41,13 +42,15 @@ function hold(panel: RefObject<HTMLElement | null>, was?: Stood, gone?: number):
   return {top: list.scrollTop, high, room, size, decided: gone ? list.scrollTop : was.decided, parts};
 }
 
-function Decisions({changes, stale, setStale, close, panel}: {changes: Pending[]; stale: Pending[]; setStale: Dispatch<SetStateAction<Pending[]>>; close: () => void; panel: RefObject<HTMLDivElement | null>}) {
-  const {named, projectFor, projectLabel} = useProjects(), {decide} = useDesk(), [saving, setSaving] = useState(0);
+/** `settled`: agents made these changes themselves, and all there is to do is to put one back. */
+function Decisions({changes, stale, setStale, close, panel, settled}: {settled?: boolean; changes: Pending[]; stale: Pending[]; setStale: Dispatch<SetStateAction<Pending[]>>; close: () => void; panel: RefObject<HTMLDivElement | null>}) {
+  const {named, projectFor, projectLabel} = useProjects(), {decide, putBack} = useDesk(), [saving, setSaving] = useState(0);
   const kind = (p: Pending) => {
     const {status, plan, parentId} = p.changes;
     return status === 'Done' ? 'Close as done' : status === 'Duplicate' ? 'Close as duplicate' : status === 'Canceled' ? 'Cancel' :
       parentId ? 'parent:' + p.project + ':' + parentId : plan ? 'plan:' + p.project + ':' + plan : 'priority' in p.changes ? 'Set priority' : 'title' in p.changes ? 'Rename' : 'plan' in p.changes ? 'Take out of its plan' : 'Other';
   };
+  const said: Record<string, string> = settled ? {'Close as done': 'Closed as done', 'Close as duplicate': 'Closed as duplicate'} : {};
   const list = [...changes, ...stale];
   // Rows and groups keep the places they had when they came, so a decision moves nothing but what it takes away.
   const [places] = useState(() => new Map<string, number>()), at = (key: string) => places.get(key)!;
@@ -82,6 +85,12 @@ function Decisions({changes, stale, setStale, close, panel}: {changes: Pending[]
     if (lost.length && panel.current === here) setStale(old => [...new Map([...old, ...lost].map(p => [proposalKey(p), p])).values()]);
     setSaving(n => n - 1);
   };
+  const back = async (press: MouseEvent, p: Pending) => {
+    goes(press, p);
+    setSaving(n => n + 1);
+    await putBack(p);
+    setSaving(n => n - 1);
+  };
   useLayoutEffect(() => {
     const press = next.current, left = rows();
     next.current = undefined;
@@ -102,13 +111,13 @@ function Decisions({changes, stale, setStale, close, panel}: {changes: Pending[]
   return <>
     <button type="button" className="o-round" aria-label="Close review" onClick={close}><X size={18}/></button>
     <div className="o-decisions" ref={panel} data-empty={!first || undefined} onScroll={event => { stood.current!.top = event.currentTarget.scrollTop; }}><div className="o-col">
-      <header><h1>{first ? headingOf(changes) : saving ? 'Saving…' : 'All decided'}</h1>
+      <header><h1>{settled ? first ? settledText(list.length) : saving ? 'Saving…' : 'Nothing left to put back' : first ? headingOf(changes) : saving ? 'Saving…' : 'All decided'}</h1>
         {first && !mixed && by(first)}</header>
       {[...groups].map(([key,group]) => {
         const open = group.filter(p => !stale.includes(p)), {parentId, plan} = group[0].changes;
-        const name = key.startsWith('parent:') ? 'Put under ' + parent(group[0],parentId!) : key.startsWith('plan:') ? 'Move to plan ' + plan : key;
+        const name = key.startsWith('parent:') ? 'Put under ' + parent(group[0],parentId!) : key.startsWith('plan:') ? 'Move to plan ' + plan : said[key] ?? key;
         return <section className="o-section" key={key}><h2><span>{name}</span><small>{group.length}</small>
-          {keeps(key, open.length > 1) && <span className="o-decide" inert={open.length < 2}><button type="button" className="o-chip" onClick={e => void answer(e,open,true)}>Accept all {open.length}</button>
+          {!settled && keeps(key, open.length > 1) && <span className="o-decide" inert={open.length < 2}><button type="button" className="o-chip" onClick={e => void answer(e,open,true)}>Accept all {open.length}</button>
             <button type="button" onClick={e => void answer(e,open,false)}>Reject all</button></span>}</h2>
           {group.map(p => <article className="o-row" key={proposalKey(p)} data-proposal={proposalKey(p)} data-first={p === first ? '' : undefined} tabIndex={-1} aria-label={p.item.title}>
             <Art item={p.item} size={23}/><div>
@@ -117,7 +126,7 @@ function Decisions({changes, stale, setStale, close, panel}: {changes: Pending[]
               {mixed && by(p)}<CommentText text={p.reason} item={p.item}/>
               {p.news && <><strong>New since you said no</strong><CommentText text={p.news} item={p.item}/></>}
               {stale.includes(p) && <strong>Changed meanwhile, so nothing was saved</strong>}</div>
-            <div className="o-decide">{stale.includes(p) ? <button type="button" className="o-chip" onClick={e => { goes(e,p); setStale(old => old.filter(s => s !== p)); }}>Dismiss</button> :
+            <div className="o-decide">{settled ? <button type="button" className="o-chip" onClick={e => void back(e,p)}>Undo</button> : stale.includes(p) ? <button type="button" className="o-chip" onClick={e => { goes(e,p); setStale(old => old.filter(s => s !== p)); }}>Dismiss</button> :
               <><button type="button" className="o-chip" onClick={e => void answer(e,[p],true)}>Accept</button><button type="button" onClick={e => void answer(e,[p],false)}>Reject</button></>}</div>
           </article>)}
         </section>;
@@ -125,13 +134,13 @@ function Decisions({changes, stale, setStale, close, panel}: {changes: Pending[]
     </div></div><Toast/></>;
 }
 
-export function Review({open, changes, close}: {open: boolean; changes: Pending[]; close: () => void}) {
-  const label = 'Review changes', panel = useRef<HTMLDivElement>(null), {items} = useProjects(), [lost, setStale] = useState<Pending[]>([]);
+export function Review({open, changes, close, settled}: {open: boolean; changes: Pending[]; close: () => void; settled?: boolean}) {
+  const label = settled ? 'Changed by agents' : 'Review changes', panel = useRef<HTMLDivElement>(null), {items} = useProjects(), [lost, setStale] = useState<Pending[]>([]);
   const stale = lost.filter(p => items.some(i => i.uuid === p.uuid && i.scope === p.scope && i.project === p.project));
   const opener = useRef<Element>(null);
   useLayoutEffect(() => { setStale([]); if (open) opener.current = document.activeElement; }, [open]);
   // The button goes with the last change it led to, and comes anew as that one is back. Others may be left.
-  const last = useHeld(open, changes.length), back = () => last && opener.current?.isConnected ? true : document.querySelector<HTMLElement>('.o-confirm') ?? document.querySelector<HTMLElement>('.o-tabs [aria-current]');
+  const last = useHeld(open, changes.length), back = () => last && opener.current?.isConnected ? true : document.querySelector<HTMLElement>(settled ? '.o-settled' : '.o-confirm') ?? document.querySelector<HTMLElement>('.o-tabs [aria-current]');
   function keys(event: KeyboardEvent) {
     if (event.altKey || event.ctrlKey || event.metaKey) return;
     const target = (event.target as Element).closest('article');
@@ -141,13 +150,13 @@ export function Review({open, changes, close}: {open: boolean; changes: Pending[
       const all = rowsOf(panel), top = Math.max(panel.current!.getBoundingClientRect().top, panel.current!.querySelector('header')!.getBoundingClientRect().bottom);
       const index = target ? all.indexOf(target) + (event.key === 'ArrowDown' ? 1 : -1) : Math.max(0, all.findIndex(row => row.getBoundingClientRect().top > top));
       all[index]?.focus();
-    } else if (target === event.target && (event.key === 'Backspace' || event.key === 'Enter')) {
+    } else if (target === event.target && (event.key === 'Backspace' && !settled || event.key === 'Enter')) {
       event.preventDefault();
       if (!event.repeat) target!.querySelector<HTMLButtonElement>(event.key === 'Enter' ? '.o-decide button' : '.o-decide button:last-child')?.click();
     }
   }
-  const decisions = <Decisions changes={changes} stale={stale} setStale={setStale} close={close} panel={panel}/>;
-  if (useSheet(open)) return <Sheet label={changes.length || stale.length ? headingOf(changes) : label} open={open} setOpen={close} finalFocus={back} keys={keys}><div className="o-sorter o-review">{decisions}</div></Sheet>;
+  const decisions = <Decisions changes={changes} stale={stale} setStale={setStale} close={close} panel={panel} settled={settled}/>;
+  if (useSheet(open)) return <Sheet label={settled && changes.length ? settledText(changes.length) : !settled && (changes.length || stale.length) ? headingOf(changes) : label} open={open} setOpen={close} finalFocus={back} keys={keys}><div className="o-sorter o-review">{decisions}</div></Sheet>;
   return open && <Dialog.Root open onOpenChange={open => { if (!open) close(); }}><Dialog.Portal container={document.querySelector<HTMLElement>('.o-app')} className="absolute inset-0 z-10">
     <Dialog.Popup className="o-sorter o-review" aria-label={label} initialFocus={() => rowsOf(panel)[0]} finalFocus={back} onKeyDown={keys}>{decisions}</Dialog.Popup></Dialog.Portal></Dialog.Root>;
 }
