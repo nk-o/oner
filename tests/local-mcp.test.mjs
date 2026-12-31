@@ -107,14 +107,64 @@ test('an agent works on local projects over MCP, and the app reads the same reco
   await call('edit_project', { id: project, uses: [], purpose: 'Vegetables and herbs' });
   const changed = await call('read_project', { id: project });
   assert.deepEqual([changed.uses, changed.usesFor, changed.purpose, changed.rules], [undefined, undefined, 'Vegetables and herbs', own.rules]);
-  assert.deepEqual((await call('find_work', { repository: 'git@github.com:Acme/garden.git', about: 'water the beds' })).project, { id: project, name: 'Garden' });
+  assert.deepEqual((await call('find_work', { repository: 'git@github.com:Acme/garden.git', about: 'zebra' })).project,
+    { id: project, name: 'Garden', rules: own.rules, group: { id: group, name: 'Home', purpose: 'Outside work', rules } });
   assert.deepEqual((await call('read_project', { id: project })).group, { id: group, name: 'Home', purpose: 'Outside work', rules });
   assert.deepEqual((await call('list_projects', {})).projects.map(p => p.group), [undefined, 'Home', undefined]);
+  assert.match((await call('edit_rule', { id: project, name: 'water', before: rules.water, rule: null })).error, /its group/);
   const { brief } = await call('start_work', { id: owned.operation, executor: 'Codex · GPT-5.6' });
   assert.deepEqual(brief.project, await call('read_project', { id: project }));
   assert.deepEqual(brief.record, await call('read_record', { id: owned.operation }));
   assert.deepEqual(brief.record.comments.map(c => [c.body, c.agentActivity, c.executor]),
     [['Beds 1 and 2 are done: [notes](/tmp/beds.md)', true, 'Amp · Claude Opus 5.5']]);
+});
+
+test('an agent adds, changes and removes one rule of a project, and find_work gives them', async t => {
+  const home = mkdtempSync(join(tmpdir(), 'oner-rules-'));
+  t.after(() => rmSync(home, { recursive: true, force: true }));
+  // Two agents, each with a server of its own.
+  const [one, two] = [connect(t, home), connect(t, home)];
+  for (const { rpc } of [one, two]) await rpc('initialize', { clientInfo: { name: 'Amp' } });
+  const { id } = await one.call('create_project', { name: 'Garden' });
+  const rules = async () => (await one.call('read_project', { id })).rules;
+
+  const add = (agent, text, more) => agent.call('edit_rule', { id, rule: { text }, ...more });
+  const operation = randomUUID();
+  const [water, beds] = await Promise.all([add(one, 'Water in the evening', { operation }), add(two, 'Keep the beds covered')]);
+  assert.deepEqual(await add(one, 'Water in the evening', { operation }), water);
+  assert.deepEqual(await rules(), { [water.name]: { text: 'Water in the evening' }, [beds.name]: { text: 'Keep the beds covered' } });
+
+  const change = (agent, text) => agent.call('edit_rule', { id, name: water.name, before: { text: 'Water in the evening' }, rule: { text, mandatory: true } });
+  const both = await Promise.all([change(one, 'Water at noon'), change(two, 'Water at dawn')]);
+  assert.equal(both.filter(({ error }) => error).length, 1);
+  const now = (await rules())[water.name];
+  assert.ok((await change(two, 'Water at night')).error.includes(JSON.stringify(now)));
+  assert.ok((await add(one, 'Mine', { name: water.name })).error);
+  for (const rule of [undefined, { text: ' ' }, { text: 'Weed', roles: 'all' }, { text: 'Weed', decision: 'x'.repeat(201) }, { text: 'Weed', roles: Array(51).fill('all') }]) {
+    assert.match((await one.call('edit_rule', { id, rule })).error, /^Give `rule`/);
+  }
+  assert.match((await one.call('edit_rule', { id, rule: null })).error, /which rule/);
+  assert.match((await add(one, 'Weed', { name: 'x'.repeat(101) })).error, /name up to 100/);
+  assert.match((await one.call('edit_rule', { id, name: 'bed', before: { text: 'Keep the beds covered' }, rule: null })).error, /no rule bed/);
+  const gone = { id, operation: randomUUID(), name: beds.name, before: { text: 'Keep the beds covered' }, rule: null };
+  assert.deepEqual([await two.call('edit_rule', gone), await two.call('edit_rule', gone)], [beds, beds]);
+  assert.deepEqual(await rules(), { [water.name]: now });
+  // Sent again, a change does not undo what another agent did after it.
+  assert.match((await add(one, 'Water in the evening', { operation })).error, /changed or removed since/);
+  assert.deepEqual(await rules(), { [water.name]: now });
+
+  // Also when the rule already said so the first time.
+  const same = { id, operation: randomUUID(), name: water.name, before: { text: 'Old' }, rule: now };
+  assert.deepEqual(await one.call('edit_rule', same), water);
+  await two.call('edit_rule', { id, name: water.name, before: now, rule: { text: 'Water less' } });
+  assert.match((await one.call('edit_rule', same)).error, /changed or removed since/);
+  await two.call('edit_rule', { id, name: water.name, before: { text: 'Water less' }, rule: now });
+
+  // The mandatory rule comes though it was written before the long ones, and those left out are counted.
+  for (const n of [1, 2, 3]) await add(two, `${n} ${'x'.repeat(2990)}`);
+  const { project } = await one.call('find_work', { project: id, about: 'zebra' });
+  assert.deepEqual([project.rules[water.name], Object.keys(project.rules).length], [now, 3]);
+  assert.equal(project.moreRules, `1 of 4 rules left out; read_project with id: "${id}" gives them all`);
 });
 
 test('an agent files documents into the sections of a project', async t => {
