@@ -325,9 +325,9 @@ uuid. A refusal answers `{ status, reason, error }`; `reason: "not_connected"` m
 | `say` | `url`, `operation`, `text` | `{ id }` of the message. The same `operation` adds it once. |
 | `stop` | `url` | `{}`. Stops the agent and ends its sessions on the record. |
 | `claim` | `operation`, `agent`, `project?` | `{ hidden, url? }`. Takes the record for a minute, for an agent the app starts itself. `hidden` asks for a private thread, and `url` is the thread this operation started before. A record another agent works on answers 409. |
-| `attach` | `operation`, `url` | `{}`. Names the thread that started on the claim. The record goes to `In progress` and shows Working. |
+| `attach` | `operation`, `url` | `{}`. Names the thread that started on the claim. The record goes to `In progress` and shows Working. Once another agent has the record it answers 409 with `unclear`. |
 | `release` | `operation` | `{}`. Gives a claim up when no agent started. |
-| `over` | `url`, `ago`, milliseconds since the app asked Amp | `{}`. Ends the session of a thread that is archived or stopped on an error, unless it went on since. |
+| `over` | `url`, `asOf?` | `{ asOf }`. For a thread that is archived or stopped on an error. Without `asOf` it only tells the time of Oner Cloud; the app looks at the thread once more and sends it back, which ends the session unless the agent went on since. |
 | `answer` | `answer`, the id of the comment that answered | `{ told, tell? }`: without a token `tell` is `{ url, text }`, what the app says to the thread that asked. `told` is `true` once the thread that asked has the answer, `false` when no thread of this member in Amp ended its work with that question, or the task is closed, paused or archived. When Amp takes no message for the thread, the refusal says why. |
 
 `state` is `starting`, `working`, `idle`, `awaiting_approval`, `error` or `archived`. An entry is

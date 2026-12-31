@@ -42,13 +42,14 @@ export function ampSignedIn() {
 }
 
 const unclear = error => ({ status: 502, reason: 'unclear', error });
+/** Only what Amp says before it does anything is a refusal. After any other end it may have done it: `what` says so. */
 function failure({ err, late }, what) {
-  if (late) return unclear(what);
   if (/not logged in|amp login/i.test(err)) {
     looked = 0;
     return { status: 409, error: 'Sign in to Amp first: run amp login in a terminal.' };
   }
-  return { status: 409, error: 'Amp refused: ' + (err.trim().split('\n').at(-1)?.replace(/^Error: /, '').slice(0, 200) || 'no reason given') };
+  const said = late ? '' : (err.trim().split('\n').at(-1)?.replace(/^Error: /, '').slice(0, 200) ?? '');
+  return /no accessible amp project|not installed|archived/i.test(said) ? { status: 409, error: 'Amp refused: ' + said } : unclear(said ? `${what} It said: ${said}` : what);
 }
 
 /** What was said, and how many steps the agent took, as Oner Cloud tells it. */
@@ -65,43 +66,67 @@ async function read(url) {
   const ran = await amp(['threads', 'export', threadLink.exec(url)[1]]);
   if (ran.code !== 0) return failure(ran, 'Amp did not answer.');
   try {
-    const { messages, archived, meta, creatorUserID } = JSON.parse(ran.out), { state } = meta?.lastKnownAgentState ?? {};
-    return { url, state: archived ? 'archived' : states.has(state) ? state : 'starting', entries: messages.flatMap(message => entryOf(message, creatorUserID)), cursor: null, more: false };
+    const { messages, archived, meta, creatorUserID, agentMode } = JSON.parse(ran.out), { state } = meta?.lastKnownAgentState ?? {};
+    return { url, executor: /claude-code/.test(agentMode) ? 'Claude Code' : 'Amp', state: archived ? 'archived' : states.has(state) ? state : 'starting', entries: messages.flatMap(message => entryOf(message, creatorUserID)), cursor: null, more: false };
   } catch {
     return { status: 502, error: 'Update Amp: Oner cannot read what this version says.' };
   }
 }
 
-// Amp takes the same words again as a second message, so those it took are remembered.
-const taken = new Set();
-async function say(url, operation, text) {
-  if (taken.has(operation)) return {};
+// Amp takes the same words again as a second message, so those on their way or taken are not sent again.
+const sent = new Map();
+function say(url, operation, text) {
+  if (!sent.has(operation)) sent.set(operation, tell(url, text).then(said => { if (said.error) sent.delete(operation); return said; }));
+  return sent.get(operation);
+}
+async function tell(url, text) {
   const ran = await amp(['threads', 'continue', threadLink.exec(url)[1], '-ox'], text);
   if (ran.code !== 0) return failure(ran, 'Amp did not say whether it took the message. Look at the conversation before you send it again.');
-  taken.add(operation);
   return {};
 }
+
+// Between the start of an agent and its name in Oner Cloud the app must not quit: nobody would know of the thread.
+const starts = new Set();
+export const startsUnderWay = () => starts.size ? Promise.allSettled(starts) : undefined;
+
+const over = ({ state }) => state === 'error' || state === 'archived';
+// Threads whose end Oner Cloud knows, so a page that stays on one does not tell it again.
+const ended = new Set();
 
 /** Does what the page asks. `cloud` asks Oner Cloud about the same record; `threads` and `working` are those of this person. */
 export async function ampRun({ action, record, url, operation, agent = 'amp', project, prompt, text, answer }, cloud, { threads, working }) {
   // Nobody works there any more, so its record does not wait an hour for it.
   const watch = async (uuid, thread) => {
-    const asked = Date.now(), talk = await read(thread);
-    if (['error', 'archived'].includes(talk.state)) await cloud('over', { record: uuid, url: thread, ago: Date.now() - asked });
+    let talk = await read(thread);
+    if (!over(talk)) ended.delete(thread);
+    else if (!ended.has(thread)) {
+      // An agent that went on after this moment of Oner Cloud's clock keeps its record, so look once more from there.
+      const { asOf } = await cloud('over', { record: uuid, url: thread });
+      if (asOf) talk = await read(thread);
+      if (asOf && over(talk) && !(await cloud('over', { record: uuid, url: thread, asOf })).error) ended.add(thread);
+    }
     return talk;
   };
-  if (action === 'start') {
+  const start = async () => {
     const held = await cloud('claim', { record, operation, agent, project });
     if (held.error || held.url) return held;
     const ran = await amp(['-ox', ...modes[agent], ...(project ? ['--project', project] : []), ...(held.hidden ? ['--visibility', 'private'] : [])], prompt);
     const started = threadLink.exec(ran.out)?.[0];
     if (!started) {
       await cloud('release', { record, operation });
-      return failure(ran, 'Amp did not say whether the agent started. Look at your threads in Amp before you start it again');
+      return failure(ran, 'Amp did not say whether the agent started. Look at your threads in Amp before you start it again.');
     }
     const name = () => cloud('attach', { record, operation, url: started });
-    if ((await name()).error && (await name()).error) return unclear('The agent started, but Oner could not note its thread. Go on with it in Amp');
+    let named = await name();
+    if (named.error && named.reason !== 'unclear') named = await name();
+    if (named.error) return named.reason === 'unclear' ? named : unclear('The agent started, but Oner could not note its thread. Go on with it in Amp.');
+    threads[record] = started;
     return { url: started };
+  };
+  if (action === 'start') {
+    const started = start();
+    starts.add(started);
+    return started.finally(() => starts.delete(started));
   }
   if (action === 'answer') {
     const { tell, ...rest } = await cloud('answer', { record, answer });
@@ -110,7 +135,8 @@ export async function ampRun({ action, record, url, operation, agent = 'amp', pr
     return said.error ? said : { told: true };
   }
   if (action === 'check') {
-    for (const uuid of working.filter(uuid => threads[uuid]).slice(0, 10)) await watch(uuid, threads[uuid]);
+    // Any 10 of more, so that those long at work never hide a failed one for good.
+    for (const uuid of working.filter(uuid => threads[uuid]).sort(() => Math.random() - .5).slice(0, 10)) await watch(uuid, threads[uuid]);
     return {};
   }
   const own = threads[record];

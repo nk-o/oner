@@ -23,6 +23,8 @@ const invalid = { status: 400, reason: 'invalid', error: 'Invalid field.' };
 export const accountVersion = id => sha(JSON.stringify([cloudScope(), id]));
 const otherAccount = { status: 409, reason: 'workspace', error: 'Another Oner Cloud account signed in meanwhile. Reload to save as that account.' };
 
+export const accountRefusal = ({ team }) => sessionStatus() !== 'signed_in' ? signIn : team !== accountVersion(signedInMember()?.id) ? otherAccount : undefined;
+
 // Team projects, records and people for the panel, or why there are none. Oner Cloud builds them
 // in one request, as for its own page; reading each project apart cost dozens of requests on
 // every refresh of an open page.
@@ -80,8 +82,8 @@ export const refusal = error => {
 // Chats and conversations with agents never enter the projects snapshot or its cache. Cloud checks the account again against
 // the token it actually receives.
 export async function cloudTalk(path, body) {
-  if (sessionStatus() !== 'signed_in') return signIn;
-  if (body.team !== accountVersion(signedInMember()?.id)) return otherAccount;
+  const refused = accountRefusal(body);
+  if (refused) return refused;
   try {
     // Amp gets 20 seconds to start an agent, and its answer must not be lost here.
     return await api('POST', path, { body, headers: { origin: cloudUrl() }, timeoutMs: 30_000 });

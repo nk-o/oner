@@ -14,7 +14,7 @@ import { admitted, cookieHeader, letIn, pageKey, pageProof, proof, useLink, wait
 import { askAgent, installedAgents } from './agent.mjs';
 import { ampRun, ampSignedIn } from './amp.mjs';
 import { cloudUrl, signedInMember } from './cloud.mjs';
-import { cloudAction, cloudComments, cloudFile, cloudProjects, cloudRecord, cloudScope, cloudStatus, cloudTalk, cloudUpload, cloudWorkspace, cloudWrite } from './cloud-projects.mjs';
+import { accountRefusal, cloudAction, cloudComments, cloudFile, cloudProjects, cloudRecord, cloudScope, cloudStatus, cloudTalk, cloudUpload, cloudWorkspace, cloudWrite } from './cloud-projects.mjs';
 import { moveProject } from './cloud-move.mjs';
 import { imageAction, keepAvatar, privateImageRevision, projectImage, unsentAvatar } from './project-images.mjs';
 import { maxUpload } from './project-media.mjs';
@@ -133,7 +133,8 @@ async function snapshot(params) {
   const account = Object.values(cloud.workspaces ?? {}).find(workspace => workspace.writer);
   if (account && await joinAccount(account)) cloud = await cloudProjects(query);
   const here = cloud.amp === null && cloud.threads && ampSignedIn();
-  inAmp = here ? { threads: cloud.threads, working: cloud.items.filter(item => item.working && item.working.holder === account?.writer).map(item => item.uuid) } : undefined;
+  // An outage keeps them, as it keeps the page.
+  if (!cloud.unavailable) inAmp = here ? { team: account?.version, threads: { ...cloud.threads }, working: cloud.items.filter(item => item.working && item.working.holder === account?.writer).map(item => item.uuid) } : undefined;
   const personal = projects();
   const { aliases, ...rest } = personal;
   const items = [...personal.items, ...(cloud.items ?? [])];
@@ -236,7 +237,7 @@ function handler(port) {
         const body = await readBody(req, 1_000_000);
         if (body === null) return send(res, 413, { error: 'Message exceeds 1 MB.' });
         const { team } = body, cloud = (action, more) => cloudTalk(path, { team, action, ...more });
-        const result = path === '/api/runs' && inAmp ? await ampRun(body, cloud, inAmp) : await cloudTalk(path, body);
+        const result = path === '/api/runs' && inAmp?.team === team && team ? accountRefusal(body) ?? await ampRun(body, cloud, inAmp) : await cloudTalk(path, body);
         return send(res, result.status ?? 200, result);
       }
       if (path === '/api/agent' && req.method === 'POST') {

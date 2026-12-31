@@ -20,7 +20,7 @@ process.exitCode = code;
 chmodSync(join(bin, 'amp'), 0o755);
 Object.assign(process.env, { HOME: home, PATH: bin + ':' + process.env.PATH, SHELL: '/bin/sh' });
 after(() => rmSync(home, { recursive: true, force: true }));
-const { ampRun, ampSignedIn } = await import('../panel/amp.mjs');
+const { ampRun, ampSignedIn, startsUnderWay } = await import('../panel/amp.mjs');
 await (await import('../panel/agent.mjs')).searched;
 
 const id = n => `T-00000000-0000-4000-8000-${String(n).padStart(12, '0')}`, url = n => 'https://ampcode.com/threads/' + id(n);
@@ -42,6 +42,19 @@ test('an agent starts on a task it took first, and its thread is named after', a
   assert.deepEqual(calls()[1].args, ['-ox', '--mode', 'claude-code', '--visibility', 'private']);
 });
 
+test('a thread is known at once, before the next snapshot, and the app waits for its name', async () => {
+  reply({ '-ox': { out: url(5) }, export: { out: JSON.stringify({ messages: [], agentMode: 'claude-code' }) } });
+  const own = { threads: { 'u-1': url(1) }, working: [] };
+  const started = run({ action: 'start', operation: 'op-5', prompt: 'Go' }, {}, own);
+  let waited = false;
+  const wait = startsUnderWay().then(() => { waited = asked.some(({ action }) => action === 'attach'); });
+  await started;
+  await wait;
+  assert.deepEqual([waited, startsUnderWay()], [true, undefined]);
+  const talk = await run({ action: 'talk' }, {}, own);
+  assert.deepEqual([talk.url, talk.executor], [url(5), 'Claude Code']);
+});
+
 test('a start that did not happen gives the task back, and one that did is never lost silently', async () => {
   const start = { action: 'start', operation: 'op-1', prompt: 'Go' };
   assert.equal((await run(start, { claim: () => ({ status: 409, error: 'An agent is already on this task' }) })).status, 409);
@@ -55,6 +68,14 @@ test('a start that did not happen gives the task back, and one that did is never
   reply({ '-ox': { out: url(3) } });
   assert.equal((await run(start, { attach: () => ({ status: 502, error: 'Offline' }) })).reason, 'unclear');
   assert.deepEqual(asked.map(({ action }) => action), ['claim', 'attach', 'attach']);
+  // Another agent got the task meanwhile.
+  assert.match((await run(start, { attach: () => ({ status: 409, reason: 'unclear', error: 'Another one has this task' }) })).error, /Another one/);
+  // Amp may have started it before it broke off, so the person looks first.
+  for (const end of [{ code: 1, err: 'Error: fetch failed' }, { out: 'Started' }]) {
+    reply({ '-ox': end });
+    const { reason, error } = await run(start);
+    assert.deepEqual([reason, /Look at your threads/.test(error)], ['unclear', true]);
+  }
 });
 
 test('the conversation says who wrote what, without tools and what Amp hides', async () => {
@@ -72,9 +93,14 @@ test('the conversation says who wrote what, without tools and what Amp hides', a
   assert.equal((await run({ action: 'talk' })).state, 'starting');
   // A failed agent frees its task, whether or not somebody reads it.
   reply(thread('error'));
-  assert.equal((await run({ action: 'talk' })).state, 'error');
-  await run({ action: 'check', record: undefined }, {}, { threads: { 'u-1': url(1), 'u-2': url(2) }, working: ['u-2', 'u-3'] });
-  assert.deepEqual(asked.map(({ action, record, url }) => [action, record, url]), [['over', 'u-1', url(1)], ['over', 'u-2', url(2)]]);
+  const over = { over: () => ({ asOf: 'then' }) };
+  for (let i = 0; i < 2; i++) assert.equal((await run({ action: 'talk' }, over)).state, 'error');
+  await run({ action: 'check', record: undefined }, over, { threads: { 'u-1': url(1), 'u-2': url(2) }, working: ['u-2', 'u-3'] });
+  assert.deepEqual(asked.map(({ record, url, asOf }) => [record, url, asOf]), [['u-1', url(1), undefined], ['u-1', url(1), 'then'], ['u-2', url(2), undefined], ['u-2', url(2), 'then']]);
+  // One that went on while Oner looked keeps its task.
+  asked = [];
+  assert.equal((await run({ action: 'talk', record: 'u-7' }, { over: () => { reply(thread('working')); return { asOf: 'then' }; } }, { threads: { 'u-7': url(7) }, working: [] })).state, 'working');
+  assert.equal(asked.length, 1);
   reply({ export: { out: 'Welcome to Amp' } });
   assert.match((await run({ action: 'talk' })).error, /Update Amp/);
 });
@@ -82,7 +108,7 @@ test('the conversation says who wrote what, without tools and what Amp hides', a
 test('words reach only the thread on the page, once, and an answer the one that asked', async () => {
   reply({ continue: { out: url(1) } });
   const say = { action: 'say', url: url(1), operation: 'say-1', text: '-x go on' };
-  assert.deepEqual([await run(say), await run(say)], [{}, {}]);
+  assert.deepEqual([...await Promise.all([run(say), run(say)]), await run(say)], [{}, {}, {}]);
   assert.deepEqual(calls(), [{ args: ['threads', 'continue', id(1), '-ox'], stdin: '-x go on' }]);
   assert.equal((await run({ ...say, operation: 'say-2', url: url(9) })).status, 409);
   assert.equal((await run({ action: 'stop', url: url(1) })).status, 409);
