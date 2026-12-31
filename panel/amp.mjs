@@ -90,9 +90,13 @@ const starts = new Set();
 /** Settles with what to tell the person of those that may have left an agent Oner does not know. */
 export const startsUnderWay = () => starts.size ? Promise.all(starts).then(all => [...new Set(all.flatMap(({ reason, error }) => reason === 'unclear' ? [error] : []))].join('\n\n')) : undefined;
 
+// A snapshot asked for before a start may arrive after it, so for a minute the thread is known from here, by account and record.
+const begun = new Map();
+
 const over = ({ state }) => state === 'error' || state === 'archived';
 /** Does what the page asks. `cloud` asks Oner Cloud about the same record; `threads` and `working` are those of this person. */
-export async function ampRun({ action, record, url, operation, agent = 'amp', project, prompt, text, answer }, cloud, { threads, working }) {
+export async function ampRun({ team, action, record, url, operation, agent = 'amp', project, prompt, text, answer }, cloud, { threads, working }) {
+  const key = team + ' ' + record;
   // Nobody works there any more, so its record does not wait an hour for it.
   const watch = async (uuid, thread) => {
     let talk = await read(thread);
@@ -117,7 +121,8 @@ export async function ampRun({ action, record, url, operation, agent = 'amp', pr
     let named = await name();
     if (named.error && named.reason !== 'unclear') named = await name();
     if (named.error) return named.reason === 'unclear' ? named : unclear('The agent started, but Oner could not note its thread. Go on with it in Amp.');
-    threads[record] = started;
+    begun.set(key, started);
+    setTimeout(() => { if (begun.get(key) === started) begun.delete(key); }, 60_000).unref();
     return { url: started };
   };
   if (action === 'start') {
@@ -136,7 +141,7 @@ export async function ampRun({ action, record, url, operation, agent = 'amp', pr
     for (const uuid of working.filter(uuid => threads[uuid]).sort(() => Math.random() - .5).slice(0, 10)) await watch(uuid, threads[uuid]);
     return {};
   }
-  const own = threads[record];
+  const own = begun.get(key) ?? threads[record];
   if (!own) return { status: 404, error: 'No agent of yours works on this in Amp.' };
   if (action === 'talk') return watch(record, own);
   if (action === 'say' && url === own) return say(own, operation, text);

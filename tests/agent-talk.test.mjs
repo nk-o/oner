@@ -66,9 +66,11 @@ test('a task starts in Amp from its page, talks there and stops', chromiumTest, 
   const [{ project, agent, prompt, record, team }] = asked('start');
   assert.deepEqual([project, agent, record, team], ['orchard/themes', 'amp', 'u-1', 'v1']);
   assert.match(prompt, /Repository: https:\/\/github.com\/acme\/themes$/);
-  Object.assign(talk, { state: 'working', entries: [say('M-1', 'me', 'Study T-1'), say('M-2', 'agent', 'Reading it.', 2), say('M-3', 'agent', '', 3), say('M-4', 'other', 'CI passed')] });
+  Object.assign(talk, { state: 'working', entries: [say('M-1', 'me', 'Study T-1'), say('M-2', 'agent', 'Reading it.\n\n<suggested-replies>\nGo on\n</suggested-replies>', 2), say('M-3', 'agent', '', 3), say('M-4', 'other', 'CI passed')] });
   answer();
   await list.getByText('5 steps').waitFor();
+  // Buttons of Amp, which are not words of the agent.
+  assert.equal(await list.getByText('suggested-replies').count(), 0);
   await list.getByText('Working').waitFor();
   assert.equal(await list.locator('.o-run-me').count(), 1);
   await field.press('Enter');

@@ -134,7 +134,7 @@ async function snapshot(params) {
   if (account && await joinAccount(account)) cloud = await cloudProjects(query);
   const here = cloud.amp === null && cloud.threads && ampSignedIn();
   // An outage keeps them, as it keeps the page.
-  if (!cloud.unavailable) inAmp = here ? { team: account?.version, threads: { ...cloud.threads }, working: cloud.items.filter(item => item.working && item.working.holder === account?.writer).map(item => item.uuid) } : undefined;
+  if (!cloud.unavailable) inAmp = here ? { team: account?.version, threads: cloud.threads, working: cloud.items.filter(item => item.working && item.working.holder === account?.writer).map(item => item.uuid) } : undefined;
   const personal = projects();
   const { aliases, ...rest } = personal;
   const items = [...personal.items, ...(cloud.items ?? [])];

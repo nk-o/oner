@@ -152,12 +152,15 @@ function useTalk(item: RecordItem, thread?: string) {
   return useHeard(() => talks.get(thread ?? ''));
 }
 
+/** Amp shows these as buttons under what the agent said. */
+const replies = /\s*<suggested-replies>(?:(?!<suggested-replies>)[^])*<\/suggested-replies>\s*$/;
 type Line = {key: string; by: Entry['by'] | 'steps'; text: string; at?: string | null; steps: number; leads?: boolean};
 /** What an agent did between two things it said is one line. The first words after somebody else's carry its name. */
 function linesOf(entries: Entry[]) {
   const lines: Line[] = [];
   let theirs = true;
-  for (const {id, by, text, steps, at} of entries) {
+  for (const {id, by, text: all, steps, at} of entries) {
+    const text = by === 'agent' ? all.replace(replies, '') : all;
     if (text) {
       lines.push({key: id, by, text, at, steps: 0, leads: by === 'agent' && theirs});
       theirs = by !== 'agent';

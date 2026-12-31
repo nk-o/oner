@@ -33,7 +33,7 @@ beforeEach(() => { asked = []; rmSync(log, { force: true }); });
 
 test('an agent starts on a task it took first, and its thread is named after', async () => {
   reply({ '-ox': { out: url(2) + '\n', err: 'Warning: something\n' } });
-  const start = { action: 'start', operation: 'op-1', prompt: '--help me with the header', project: 'acme/website' };
+  const start = { action: 'start', record: 'u-4', operation: 'op-1', prompt: '--help me with the header', project: 'acme/website' };
   assert.deepEqual(await run(start, { claim: () => ({ hidden: false }) }), { url: url(2) });
   assert.deepEqual(asked.map(({ action }) => action), ['claim', 'attach']);
   assert.equal(asked[1].url, url(2));
@@ -44,19 +44,19 @@ test('an agent starts on a task it took first, and its thread is named after', a
 
 test('a thread is known at once, before the next snapshot, and the app waits for its name', async () => {
   reply({ '-ox': { out: url(5) }, export: { out: JSON.stringify({ messages: [], agentMode: 'claude-code' }) } });
-  const own = { threads: { 'u-1': url(1) }, working: [] };
-  const started = run({ action: 'start', operation: 'op-5', prompt: 'Go' }, {}, own);
+  const started = run({ action: 'start', record: 'u-5', operation: 'op-5', prompt: 'Go' });
   let waited = false;
   const wait = startsUnderWay().then(problem => { assert.equal(problem, ''); waited = asked.some(({ action }) => action === 'attach'); });
   await started;
   await wait;
   assert.deepEqual([waited, startsUnderWay()], [true, undefined]);
-  const talk = await run({ action: 'talk' }, {}, own);
+  // A snapshot asked for before the start may arrive after it and name the thread the task had.
+  const talk = await run({ action: 'talk', record: 'u-5' }, {}, { threads: { 'u-5': url(1) }, working: [] });
   assert.deepEqual([talk.url, talk.executor], [url(5), 'Claude Code']);
 });
 
 test('a start that did not happen gives the task back, and one that did is never lost silently', async () => {
-  const start = { action: 'start', operation: 'op-1', prompt: 'Go' };
+  const start = { action: 'start', record: 'u-4', operation: 'op-1', prompt: 'Go' };
   assert.equal((await run(start, { claim: () => ({ status: 409, error: 'An agent is already on this task' }) })).status, 409);
   assert.deepEqual(calls(), []);
   reply({ '-ox': { code: 1, err: 'Error: No accessible Amp project matches "acme/website"\n' } });
