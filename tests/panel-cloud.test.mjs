@@ -1050,6 +1050,7 @@ test('History of a team project shows what was said lately, though a list comes 
   await fetch(`${cloudUrl}/__old`);
 
   // The answer a pointer asked for ahead shows while the page's own is still out.
+  await page.goto('about:blank'); // The page so far may still ask, and its request would be held as the first one.
   const held = [];
   let hold = true;
   await page.route('**/api/projects?comments=1', async route => {
