@@ -129,6 +129,8 @@ A team record opens with its title and fields while its text is read.
   is new since the last refusal. Accept or reject one or a whole group. Undo puts back the old values, or
   brings back a rejected proposal. A task that changed meanwhile is left as it is, and says so
   until dismissed or the review closes.
+- What an agent changed itself, a task closed by a merged pull request or a plain duplicate, is a quiet line at the end
+  of Today for the person it worked for. It opens the same list with one button on each row, Undo.
 - Picking the artwork selects a row, and the input turns into actions for the picked ones. They wait
   while a record is open. Picking a type filter makes the input add that type.
 - A right click on a record opens the same short menu as its button: what to do next, status,
