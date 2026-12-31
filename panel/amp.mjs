@@ -87,23 +87,20 @@ async function tell(url, text) {
 
 // Between the start of an agent and its name in Oner Cloud the app must not quit: nobody would know of the thread.
 const starts = new Set();
-export const startsUnderWay = () => starts.size ? Promise.allSettled(starts) : undefined;
+/** Settles with what to tell the person of those that may have left an agent Oner does not know. */
+export const startsUnderWay = () => starts.size ? Promise.all(starts).then(all => all.find(({ reason }) => reason === 'unclear')?.error) : undefined;
 
 const over = ({ state }) => state === 'error' || state === 'archived';
-// Threads whose end Oner Cloud knows, so a page that stays on one does not tell it again.
-const ended = new Set();
-
 /** Does what the page asks. `cloud` asks Oner Cloud about the same record; `threads` and `working` are those of this person. */
 export async function ampRun({ action, record, url, operation, agent = 'amp', project, prompt, text, answer }, cloud, { threads, working }) {
   // Nobody works there any more, so its record does not wait an hour for it.
   const watch = async (uuid, thread) => {
     let talk = await read(thread);
-    if (!over(talk)) ended.delete(thread);
-    else if (!ended.has(thread)) {
-      // An agent that went on after this moment of Oner Cloud's clock keeps its record, so look once more from there.
+    if (over(talk)) {
+      // While there is work to end, Oner Cloud tells its time. An agent that went on after it keeps its record, so look once more from there.
       const { asOf } = await cloud('over', { record: uuid, url: thread });
       if (asOf) talk = await read(thread);
-      if (asOf && over(talk) && !(await cloud('over', { record: uuid, url: thread, asOf })).error) ended.add(thread);
+      if (asOf && over(talk)) await cloud('over', { record: uuid, url: thread, asOf });
     }
     return talk;
   };

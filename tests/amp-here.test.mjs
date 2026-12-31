@@ -47,7 +47,7 @@ test('a thread is known at once, before the next snapshot, and the app waits for
   const own = { threads: { 'u-1': url(1) }, working: [] };
   const started = run({ action: 'start', operation: 'op-5', prompt: 'Go' }, {}, own);
   let waited = false;
-  const wait = startsUnderWay().then(() => { waited = asked.some(({ action }) => action === 'attach'); });
+  const wait = startsUnderWay().then(problem => { assert.equal(problem, undefined); waited = asked.some(({ action }) => action === 'attach'); });
   await started;
   await wait;
   assert.deepEqual([waited, startsUnderWay()], [true, undefined]);
@@ -66,7 +66,9 @@ test('a start that did not happen gives the task back, and one that did is never
   assert.match((await run(start)).error, /amp login in a terminal/);
   asked = [];
   reply({ '-ox': { out: url(3) } });
-  assert.equal((await run(start, { attach: () => ({ status: 502, error: 'Offline' }) })).reason, 'unclear');
+  const lost = run(start, { attach: () => ({ status: 502, error: 'Offline' }) });
+  assert.match(await startsUnderWay(), /could not note its thread/);
+  assert.equal((await lost).reason, 'unclear');
   assert.deepEqual(asked.map(({ action }) => action), ['claim', 'attach', 'attach']);
   // Another agent got the task meanwhile.
   assert.match((await run(start, { attach: () => ({ status: 409, reason: 'unclear', error: 'Another one has this task' }) })).error, /Another one/);
@@ -94,9 +96,13 @@ test('the conversation says who wrote what, without tools and what Amp hides', a
   // A failed agent frees its task, whether or not somebody reads it.
   reply(thread('error'));
   const over = { over: () => ({ asOf: 'then' }) };
-  for (let i = 0; i < 2; i++) assert.equal((await run({ action: 'talk' }, over)).state, 'error');
+  assert.equal((await run({ action: 'talk' }, over)).state, 'error');
   await run({ action: 'check', record: undefined }, over, { threads: { 'u-1': url(1), 'u-2': url(2) }, working: ['u-2', 'u-3'] });
   assert.deepEqual(asked.map(({ record, url, asOf }) => [record, url, asOf]), [['u-1', url(1), undefined], ['u-1', url(1), 'then'], ['u-2', url(2), undefined], ['u-2', url(2), 'then']]);
+  // Nothing is left to end.
+  asked = [];
+  await run({ action: 'talk' });
+  assert.equal(asked.length, 1);
   // One that went on while Oner looked keeps its task.
   asked = [];
   assert.equal((await run({ action: 'talk', record: 'u-7' }, { over: () => { reply(thread('working')); return { asOf: 'then' }; } }, { threads: { 'u-7': url(7) }, working: [] })).state, 'working');

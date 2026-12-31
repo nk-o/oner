@@ -440,7 +440,12 @@ app.on('will-quit', event => {
   if (rest) {
     event.preventDefault();
     // Only this long: the computer may be shutting down.
-    void Promise.race([rest, new Promise(done => setTimeout(done, 20_000))]).then(() => { unfinished = () => undefined; app.quit(); });
+    const late = 'Oner could not finish starting an agent. Look at your threads in Amp.';
+    void Promise.race([rest, new Promise(done => setTimeout(done, 20_000, late))]).catch(() => late).then(problem => {
+      unfinished = () => undefined;
+      if (problem) dialog.showErrorBox('An agent may be at work', problem);
+      app.quit();
+    });
     return;
   }
   let installed = false;
