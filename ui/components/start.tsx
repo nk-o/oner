@@ -2,6 +2,7 @@
 import { Fragment, useContext, useRef, useSyncExternalStore, type MouseEvent } from 'react';
 import { ChevronDown } from 'lucide-react';
 import { closed, isDocument } from '../project-model.mjs';
+import { useBeside } from './beside';
 import { Act, Line, LinkItem, More, Options } from './choose';
 import { single, Tip } from './controls';
 import { age, useDesk } from './desk';
@@ -12,7 +13,8 @@ import { Spin } from './list';
 import { archived, isOpen, kept, useProjects, type Data, type LastWork, type RecordItem } from './model';
 import { useMedia } from './people';
 import { Agent } from './rows';
-import { isStarting, runners, talkPath, talksTo, useLaunch, useRun, type Problem, type Runner } from './run';
+import { isStarting, outcome, runners, talkPath, talksTo, useLaunch, useRun, useStartOne, type Problem, type Runner } from './run';
+import { useShelf } from './shelf';
 import { snapshot } from './store';
 
 type Key = 'amp' | 'claude' | 'codex' | 'cursor';
@@ -80,6 +82,7 @@ export function useStartAll(list: RecordItem[]) {
     const [one] = ready, alone = list.length === 1;
     if (!alone || !isOpen(one)) show({text: ready.length > 1 ? `Starting ${ready.length} tasks in ${name}…` : `Starting ${name}…`});
     const refused = new Map<string, {ids: string[]; reason?: string}>(), left = asks.map(item => item.id), changed: string[] = [];
+    let last: Problem | undefined;
     let done = 0;
     for (const item of ready) {
       // The person may have started this one, or done with it, while those before it were on their way.
@@ -90,11 +93,12 @@ export function useStartAll(list: RecordItem[]) {
       // The page stays as it is: the person may be writing on this very task by now, or to the agent it has.
       const problem: Problem | undefined = item !== one && talksTo(own) ? {text: 'Not started while its conversation is open'} :
         await start(own, {agent, prompt: told(links.prompt(own), repo), project: inAmp.get(repo ?? '')}, alone);
+      last = problem;
       if (problem) refused.set(problem.text, {reason: problem.reason, ids: [...refused.get(problem.text)?.ids ?? [], item.id]});
       else done++;
     }
     const connect = [...refused.values()].some(({reason}) => reason === 'not_connected');
-    if (alone && !left.length && !changed.length) return talksTo(one) ? undefined : show(refused.size ? {alert: true, text: [...refused.keys()][0], connect, href: talkPath(one)} : {text: name + ' started', href: talkPath(one)});
+    if (alone && !left.length && !changed.length) return talksTo(one) ? undefined : show(outcome(one, agent, last));
     show({alert: !!refused.size || !!left.length || !!changed.length, connect, text: [`${done} of ${ready.length + asks.length} started in ${name}`, ...[...refused].map(([text, {ids}]) => ids.join(', ') + ': ' + text),
       changed.length && changed.join(', ') + ' changed meanwhile', left.length && left.join(', ') + (left.length > 1 ? ' need' : ' needs') + ' a repository. Start from the task to choose it'].filter(Boolean).join('. ')});
   }};
@@ -116,18 +120,18 @@ function Continue({item, work: {executor, link}, row}: {item: RecordItem; work: 
 }
 
 export function Start({item}: {item: RecordItem}) {
-  const {amp, cloudUrl} = useProjects(), {copy, show, isMe} = useDesk(), links = useLinks(), list = useStarters(item), launch = useLaunch();
+  const {amp, cloudUrl} = useProjects(), {copy, show, isMe} = useDesk(), links = useLinks(), list = useStarters(item), launch = useStartOne(), beside = useBeside(), {stays} = useShelf();
   const {inAmp, repos, place, repo} = useRepos()(item), last = useKept('start'), line = useRef<HTMLButtonElement>(null), inside = useContext(InSidebar);
   useKept(place);
   if (!list.length) return null;
   const agent = list.find(a => a.key === last) ?? list[0], prompt = links.prompt(item), runs = !!list[0].run;
   const several = repos.length > 1, asks = several && !repo, says = (a: Starter) => (runs && !a.run ? 'Open ' : 'Start in ') + a.name, label = says(agent);
   const pick = (to: Starter, at = repo) => { keep('start', to.key); if (at) keep(place, at); };
-  async function start(to: Starter & {run: Runner}, at = repo) {
+  function start(to: Starter & {run: Runner}, at = repo) {
     pick(to, at);
-    const problem = await launch(item, {agent: to.run, prompt: told(prompt, at), project: inAmp.get(at ?? '')});
-    // Its conversation, where it is on screen, says so itself.
-    if (!talksTo(item)) show(problem ? {text: problem.text, alert: true, connect: problem.reason === 'not_connected', href: talkPath(item)} : {text: to.name + ' started', href: talkPath(item)});
+    // Details that lie over the page would hide the conversation.
+    if (isOpen(item) && beside.lifted && !stays()) beside.lower();
+    void launch(item, {agent: to.run, prompt: told(prompt, at), project: inAmp.get(at ?? '')});
   }
   const opens = (to: Starter & {run?: undefined}, at = repo) => {
     const href = to.link(prompt, at, inAmp.get(at ?? '')), web = href.startsWith('https:');
@@ -139,7 +143,7 @@ export function Start({item}: {item: RecordItem}) {
   };
   const left = answered(item), own = left && isMe(left.holder) ? left : undefined, bare = asks && !own;
   const lead = () => {
-    if (agent.run) return <button type="button" className="o-chip" onClick={event => { single(event); void start(agent); }}>{label}</button>;
+    if (agent.run) return <button type="button" className="o-chip" onClick={event => { single(event); start(agent); }}>{label}</button>;
     const {run, ...link} = opens(agent);
     return <a className="o-chip" {...link} rel="noreferrer" onClick={event => { single(event); run(); }}>{label}</a>;
   };
@@ -150,8 +154,8 @@ export function Start({item}: {item: RecordItem}) {
       {own && <><Continue item={item} work={own} row/><Line/></>}
       {list.map((a, i) => {
         const icon = <Agent name={a.logo} size={18}/>, name = runs && !a.run ? says(a) : a.name;
-        const row = asks ? <More icon={icon} label={name}>{repos.map(r => a.run ? <Act key={r} label={r} run={() => void start(a, r)}/> : <LinkItem key={r} {...opens(a, r)}><span>{r}</span></LinkItem>)}</More> :
-          a.run ? <Act icon={icon} label={name} run={() => void start(a)}/> : <LinkItem {...opens(a)}><i className="o-ic">{icon}</i><span>{name}</span></LinkItem>;
+        const row = asks ? <More icon={icon} label={name}>{repos.map(r => a.run ? <Act key={r} label={r} run={() => start(a, r)}/> : <LinkItem key={r} {...opens(a, r)}><span>{r}</span></LinkItem>)}</More> :
+          a.run ? <Act icon={icon} label={name} run={() => start(a)}/> : <LinkItem {...opens(a)}><i className="o-ic">{icon}</i><span>{name}</span></LinkItem>;
         return <Fragment key={a.key}>{runs && !a.run && list[i - 1]?.run && <Line/>}{row}</Fragment>;
       })}
       {several && repo && <><Line/><More icon="folder" label={repo}>{repos.map(r => <Act key={r} label={r} active={r === repo} run={() => keep(place, r)}/>)}</More></>}

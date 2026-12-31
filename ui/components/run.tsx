@@ -86,6 +86,16 @@ export function useLaunch() {
   };
 }
 
+/** What to tell of a start where its conversation is not on screen. */
+export const outcome = (item: RecordItem, agent: Runner, problem?: Problem) => problem ? {text: problem.text, alert: true, connect: problem.reason === 'not_connected', href: talkPath(item)} : {text: runners[agent] + ' started', href: talkPath(item)};
+export function useStartOne() {
+  const launch = useLaunch(), {show} = useDesk();
+  return async (item: RecordItem, how: Pick<Launch, 'agent' | 'prompt' | 'project'>) => {
+    const problem = await launch(item, how);
+    if (!talksTo(item)) show(outcome(item, how.agent, problem));
+  };
+}
+
 /** Only a read of its thread tells that an agent failed. While one of this person works, Oner Cloud looks once a minute, whatever is on screen. */
 export function useWatch() {
   const {amp, items, workspace} = useProjects(), at = items.find(item => item.working && amp?.[item.uuid] && item.working.holder === workspace(item.scope)?.writer);
@@ -165,7 +175,7 @@ const nameOf = (item: RecordItem, launch?: Launch, talk?: Talk) => launch && !la
 
 const shownAtOnce = 100;
 export function AgentTalk({item}: {item: RecordItem}) {
-  const {thread, launch} = useRun(item), talk = useTalk(item, thread), start = useLaunch(), words = useHeard(() => sent.get(thread ?? ''));
+  const {thread, launch} = useRun(item), talk = useTalk(item, thread), start = useStartOne(), {toast, show} = useDesk(), words = useHeard(() => sent.get(thread ?? ''));
   const [whole, open] = useState(false);
   useFollow('', () => {});
   useLayoutEffect(() => {
@@ -173,6 +183,8 @@ export function AgentTalk({item}: {item: RecordItem}) {
     tell();
     return () => { talking = false; tell(); };
   }, []);
+  // A message that told of this start has said it, and the next start is another one.
+  useEffect(() => { if (launch && toast?.href === talkPath(item)) show(null); }, [launch]);
   const executor = nameOf(item, launch, talk), begins = launch && !(launch.problem && thread) && !talk?.entries.length, lines = linesOf(talk?.entries ?? []), cut = whole ? 0 : Math.max(0, lines.length - shownAtOnce);
   const inAmp = thread && <a href={thread} target="_blank" rel="noreferrer">Open in Amp</a>;
   const state = begins ? launch.problem ? undefined : 'Starting' : talk && !talk.problem && busy(talk) ? 'Working' : undefined;

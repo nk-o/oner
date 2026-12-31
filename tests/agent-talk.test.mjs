@@ -301,6 +301,45 @@ test('a refusal shows on every tab of the task but the one that says it already'
   assert.equal(await toast.count(), 0);
 });
 
+test('a refusal is told once, also of a second try and from the sheet of a phone', chromiumTest, async t => {
+  let answer;
+  const { page, data } = await open(t, { tasks: [{}, { executor: 'Amp' }], amp: { 'u-2': thread(2) }, runs: {
+    start: () => new Promise(done => { answer = done; }),
+  } });
+  const refuse = () => answer({ status: 409, error: 'Your Amp account is out of credits' });
+  const toast = page.locator('.o-toast').getByText('out of credits'), talk = page.getByRole('tabpanel', { name: 'Agent' });
+  await page.goto(origin + '/task/T-1');
+  await page.getByRole('button', { name: 'Start in Amp' }).click();
+  await talk.getByText('Starting').waitFor();
+  refuse();
+  await page.getByRole('button', { name: 'Try again' }).click();
+  await talk.getByText('Starting').waitFor();
+  await page.getByRole('tab', { name: /Discussion/ }).click();
+  refuse();
+  await toast.waitFor();
+  // The conversation says it too, so the message goes.
+  await page.getByRole('tab', { name: 'Agent' }).click();
+  await talk.getByText('out of credits').waitFor();
+  await toast.waitFor({ state: 'detached' });
+  await page.getByRole('button', { name: 'Try again' }).click();
+  await page.getByRole('tab', { name: 'Task' }).click();
+  refuse();
+  await toast.waitFor();
+  await page.getByRole('button', { name: 'Start in Amp' }).click();
+  await talk.getByText('Starting').waitFor();
+  await toast.waitFor({ state: 'detached' });
+  data.amp['u-1'] = thread(1);
+  answer({ url: thread(1) });
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto(origin + '/task/T-2');
+  await page.getByRole('button', { name: 'Show details' }).click();
+  await page.locator('.o-sheet').getByRole('button', { name: 'Start in Amp' }).click();
+  await page.locator('.o-sheet').waitFor({ state: 'detached' });
+  refuse();
+  await talk.getByText('out of credits').click({ trial: true });
+  assert.equal(await toast.count(), 0);
+});
+
 test('a refused start keeps the conversation the task has', chromiumTest, async t => {
   const { page, data, refresh } = await open(t, { tasks: [{ executor: 'Codex · GPT-6.2 Sol' }], amp: { 'u-1': thread(1) }, runs: {
     start: () => ({ status: 502, reason: 'unclear', error: 'Amp did not say whether the agent started' }),
