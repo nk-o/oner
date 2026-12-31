@@ -58,6 +58,8 @@ const subscribe = (listener: () => void) => {
   listeners.add(listener);
   return () => { listeners.delete(listener); };
 };
+/** What the page knows now, for work that goes on after its component is gone. */
+export const snapshot = () => state.data;
 export const usePanel = <T,>(pick: (state: State) => T) => useSyncExternalStore(subscribe, () => pick(state));
 export const lend = (desk: Desk) => publish({desk});
 
@@ -79,7 +81,7 @@ images.onmessage = () => void wake();
 let request = 0;
 let pending = false;
 // What the page last read from Oner Cloud: an outage under the same account keeps it on screen.
-let team: Pick<Snapshot, 'projects'|'items'|'workspaces'|'groups'|'order'|'teamOrder'|'proposals'|'settled'> | undefined;
+let team: Pick<Snapshot, 'projects'|'items'|'workspaces'|'groups'|'order'|'teamOrder'|'proposals'|'settled'|'amp'|'ampHere'> | undefined;
 // The last answer, while the page still holds it as it came: the panel then only says that nothing changed.
 let answered: {tag: string; data: Snapshot} | undefined;
 
@@ -179,10 +181,10 @@ async function update() {
     if (!result) return publish({lost: false, waiting: false, minute: Math.floor(Date.now() / 6e4)});
     if (result.cloud !== 'signed_in') team = undefined;
     else if (!result.cloudUnavailable) {
-      team = {projects: result.projects.filter(p => p.shared), items: result.items.filter(i => i.shared), workspaces: result.workspaces, proposals: result.proposals, settled: result.settled,
+      team = {projects: result.projects.filter(p => p.shared), items: result.items.filter(i => i.shared), workspaces: result.workspaces, proposals: result.proposals, settled: result.settled, amp: result.amp, ampHere: result.ampHere,
         groups: result.groups?.filter(g => g.shared), teamOrder: result.teamOrder, order: Object.fromEntries(Object.entries(result.order ?? {}).filter(([id]) => id.startsWith('team:')))};
     } else if (team && Object.values(team.workspaces).some(w => w.version === result.cloudUnavailable)) {
-      Object.assign(result, {projects: [...result.projects, ...team.projects], items: [...result.items, ...team.items], workspaces: team.workspaces, proposals: team.proposals, settled: team.settled,
+      Object.assign(result, {projects: [...result.projects, ...team.projects], items: [...result.items, ...team.items], workspaces: team.workspaces, proposals: team.proposals, settled: team.settled, amp: team.amp, ampHere: team.ampHere,
         groups: [...result.groups ?? [], ...team.groups ?? []], teamOrder: team.teamOrder, order: {...team.order, ...result.order}});
     }
     const tag = response.headers.get('ETag');

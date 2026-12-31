@@ -18,6 +18,9 @@ const windows = new Set();
 let origin;
 let focusedWindow;
 let quitting = false;
+// What the server must finish before the app goes, such as an agent on its way.
+let unfinished = () => undefined;
+let finishing = false;
 let lastClosed;
 const pendingLinks = [];
 
@@ -433,7 +436,23 @@ app.on('before-quit', () => {
 });
 // Every window has closed and the quit can no longer be cancelled. A downloaded update goes in now,
 // also when the user quit without restarting for it.
-app.on('will-quit', () => {
+app.on('will-quit', event => {
+  const rest = unfinished();
+  if (rest || finishing) {
+    event.preventDefault();
+    // Closing the last window quits once more.
+    if (finishing) return;
+    finishing = true;
+    // Only this long: the computer may be shutting down.
+    const late = 'Oner could not finish starting an agent. Look at your threads in Amp.';
+    void Promise.race([rest, new Promise(done => setTimeout(done, 20_000, late))]).catch(() => late).then(problem => {
+      unfinished = () => undefined;
+      if (problem) dialog.showErrorBox('An agent may be at work', problem);
+      finishing = false;
+      app.quit();
+    });
+    return;
+  }
   let installed = false;
   if (update.state === 'ready') {
     try {
@@ -452,6 +471,7 @@ if (primary) app.whenReady().then(async () => {
   try {
     const { serve } = await import('../panel/server.mjs');
     const { cookie } = await import('../panel/access.mjs');
+    unfinished = (await import('../panel/amp.mjs')).startsUnderWay;
     const { port } = await serve(4739, 40);
     const address = `http://127.0.0.1:${port}`;
     await session.defaultSession.cookies.set({ url: address, ...cookie(), httpOnly: true, sameSite: 'lax' });

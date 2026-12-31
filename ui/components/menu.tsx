@@ -11,6 +11,7 @@ import { useFields, type Field } from './fields';
 import { Glyph } from './glyphs';
 import { archived, opened, place, placePath, recordKey, recordPath, useProjects, type RecordItem } from './model';
 import { Cover, seat, useShelf, type Node } from './shelf';
+import { useStartAll } from './start';
 import { usePanel } from './store';
 
 function Links({item}: {item: RecordItem}) {
@@ -29,7 +30,7 @@ function Actions({list, done, beside}: {list: RecordItem[]; done?: () => void; b
   if (one && !canEdit(item)) return <Links item={item}/>;
   const papers = list.some(paper), filed = one && archived(item), over = list.every(closed), work = !papers && !filed;
   const mine = next.filter(i => i.scope === item.scope), at = one ? mine.indexOf(item) : -1;
-  const ready = list.filter(canQueue);
+  const ready = list.filter(canQueue), start = useStartAll(list);
   const onShelf = place.project && place.tab === 'documents';
   // What dragging does, for touch and the keyboard. One person's documents stand apart from the rest, so there it would not show.
   const [above, below] = one && paper(item) && onShelf && !place.person ? sections.beside(item) : [];
@@ -49,6 +50,7 @@ function Actions({list, done, beside}: {list: RecordItem[]; done?: () => void; b
   const first = <>
     {filed && <Act icon="restore" label="Restore" run={() => void patch(list, {bucket: homeBucket(item.kind)}, 'Restored')}/>}
     {one && isNext(item) ? <Act icon="back" label="Move to the backlog" run={() => void fromNext(item)}/> : !!ready.length && <Act icon="up" label="Do next" run={act(() => void toNext(ready))}/>}
+    {start && <Act icon="prompt" label={start.label} run={act(start.run)}/>}
     {work && (over ? <Act icon="reopen" label="Reopen" run={act(() => void patch(list, {status: 'To do'}, one ? 'Reopened' : list.length + ' reopened'))}/> : <Act icon="done" label="Mark done" letter="D" run={act(() => void set(list, 'status', 'Done'))}/>)}
     {at > 0 && <Act label="Move up" run={() => reorder(item, mine[at - 1], false)}/>}
     {at >= 0 && at < mine.length - 1 && <Act label="Move down" run={() => reorder(item, mine[at + 1], true)}/>}

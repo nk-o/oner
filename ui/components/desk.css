@@ -297,7 +297,7 @@ a.o-bubble:hover { background: var(--fill2); }
 .o-composer:not([data-active]):not(.o-bulk) .project { display: none; }
 .o-mine { display: grid; place-items: center; flex: none; height: 40px; padding: 0 4px; color: var(--quiet2); }
 /* The bar for picked rows names the same properties by the same signs. */
-.o-bulk { align-items: center; gap: 4px; margin: 0 auto; padding-left: 18px; width: fit-content; max-width: 100%; animation: rise .16s ease-out; }
+.o-bulk { flex-wrap: wrap; align-items: center; gap: 4px; margin: 0 auto; padding-left: 18px; width: fit-content; max-width: 100%; animation: rise .16s ease-out; }
 .o-bulk b { font-weight: 560; font-size: 14.5px; margin-right: 6px; white-space: nowrap; }
 .o-bulk b small { font-size: inherit; }
 /* On one line with the actions it stands under the count, which leaves them all inside the bar. */
@@ -336,6 +336,12 @@ body:has(.o-flyout[data-open]) .o-dock { --under-card: clamp(0px, 342px + (var(-
 .o-main:has(.o-under .o-talk) > .o-dock > .o-toast { --level: 0px; --lift: min(42px - var(--low) + var(--answers), 100dvh - var(--low) - var(--dock, 54px) - 58px); }
 /* A long reason scrolls rather than take its buttons out of the window. */
 .o-dock > .o-toast[data-alert] span { max-height: max(42px, 100dvh - var(--low) - var(--dock, 54px) - var(--lift) - 24px); overflow-y: auto; scrollbar-color: #ffffff59 transparent; }
+/* On a phone two buttons beside a reason would leave it a narrow column. */
+@media (max-width: 480px) {
+  :is(.o-dock,.o-main,.o-left) > .o-toast[data-alert]:has(> a) { flex-wrap: wrap; justify-content: flex-end; }
+  :is(.o-dock,.o-main,.o-left) > .o-toast[data-alert]:has(> a) span { flex: 1 0 100%; }
+  .o-dock > .o-toast[data-alert]:has(> a) span { max-height: max(42px, 100dvh - var(--low) - var(--dock, 54px) - var(--lift) - 56px); }
+}
 /* Over an open card it lies where it always does; on a phone at the very end of the window, and the card ends above it. */
 .o-heard > .o-toast { position: fixed; z-index: 21; inset: auto 0 84px var(--side); margin-inline: auto; max-width: min(740px, 100% - 44px - var(--side)); }
 /* Why a dialog stays rides on its upper edge, as on that of a sheet. */
@@ -961,6 +967,7 @@ a.o-chip { display: inline-flex; align-items: center; }
   @media (max-height: 480px) {
     .o-left > .o-toast { position: absolute; z-index: 1; left: 10px; bottom: 12px; width: max-content; max-width: calc(100vw - 20px); }
     .o-left > .o-toast[data-alert] span { max-height: calc(100dvh - 40px); }
+    .o-left > .o-toast[data-alert]:has(> a) span { max-height: calc(100dvh - 72px); }
   }
   .o-deal h1 { font-size: 24px; }
   .o-deal-acts kbd { display: none; }
@@ -1097,6 +1104,11 @@ a.o-chip { display: inline-flex; align-items: center; }
 .o-brim .o-toast[data-alert] { align-items: stretch; }
 .o-brim .o-toast[data-alert] span { overflow-y: auto; scrollbar-color: #ffffff59 transparent; }
 .o-brim .o-toast[data-alert] > :is(a,button) { align-self: center; }
+@media (max-width: 480px) {
+  .o-sheet[data-open]:not([data-low]) .o-brim .o-toast[data-alert]:has(> a) { display: grid; grid-template: minmax(0,1fr) auto / 1fr auto auto; }
+  .o-sheet[data-open]:not([data-low]) .o-brim .o-toast[data-alert]:has(> a) span { grid-column: 1 / -1; }
+  .o-sheet[data-open]:not([data-low]) .o-brim .o-toast[data-alert] > a { justify-self: end; }
+}
 /* In a low window it is one line at the upper edge, clear of the words being typed. A longer one scrolls, and the top of its next line says so. */
 .o-sheet[data-low] .o-brim { top: calc(100% - 100dvh + 2px); }
 .o-sheet[data-low] .o-brim .o-toast { height: 32px; min-height: 0; padding-block: 0; }

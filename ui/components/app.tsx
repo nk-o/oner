@@ -21,6 +21,7 @@ import { Settings } from './settings';
 import { Phone, Sheet, useSheet } from './sheet';
 import { ShelfProvider, useShelf } from './shelf';
 import { Side, useSideWidth } from './side';
+import { useWatch } from './run';
 import { context, leave, load, navigate, usePanel, wake } from './store';
 import { Unsaved } from './unsaved';
 import { EventsProvider, inColumns, useView } from './view';
@@ -67,6 +68,7 @@ function LostProject() {
 }
 
 function Shell() {
+  useWatch();
   const page = usePanel(state => state.page), waiting = usePanel(state => state.waiting);
   const {item, project, group} = useProjects();
   const {sorting, sort, clear, writable} = useDesk(), {settings: arranged, stays} = useShelf();

@@ -13,6 +13,8 @@ import { useFields } from './fields';
 import { Glyph } from './glyphs';
 import { cap, kept as keep, opened, place, recordKey, useProjects, type RecordItem } from './model';
 import { Kind, Private, ProjectPicker } from './rows';
+import { ConnectAmp, useAgentBox } from './run';
+import { useStartAll } from './start';
 import { usePanel } from './store';
 import { useView } from './view';
 
@@ -22,19 +24,20 @@ export function Toast() {
   const {toast, show, pause, resume} = desk;
   return <div className="o-toast" role={toast?.alert ? 'alert' : 'status'} data-alert={toast?.alert || undefined} hidden={!toast}
     onMouseEnter={pause} onMouseLeave={resume} onFocus={pause} onBlur={resume} onClickCapture={event => single(event)}>{toast && <><span>{toast.text}</span>
-    {toast.href && <a href={toast.href} onClick={() => show(null)}>Open</a>}{toast.undo && <button type="button" onClick={toast.undo}>Undo</button>}
+    {toast.connect ? <ConnectAmp/> : toast.href && <a href={toast.href} onClick={() => show(null)}>Open</a>}{toast.undo && <button type="button" onClick={toast.undo}>Undo</button>}
     {toast.redo && <button type="button" onClick={toast.redo}>Redo</button>}
     {toast.alert && <button type="button" onClick={() => show(null)}>Close</button>}</>}</div>;
 }
 
 function Bulk({list}: {list: RecordItem[]}) {
   const {clear, toNext, patch, set, family, canQueue} = useDesk();
-  const ready = list.filter(canQueue);
+  const ready = list.filter(canQueue), start = useStartAll(list);
   const inside = family(list).length - list.length;
   const fields = useFields(list, clear), papers = list.some(paper), one = list.every(i => i.scope === list[0].scope);
   return <div className="o-composer o-bulk" role="toolbar" aria-label="Change selected"><b>{list.length} selected{inside > 0 && <small> and {inside} open subtasks</small>}</b>
     {!papers && <><button type="button" className="o-chip" onClick={() => { void set(list, 'status', 'Done'); clear(); }}><Glyph name="done" size={17}/>Done</button>
-      {!!ready.length && <button type="button" className="o-chip" onClick={() => { void toNext(ready); clear(); }}><Glyph name="up" size={17}/>Do next</button>}</>}
+      {!!ready.length && <button type="button" className="o-chip" onClick={() => { void toNext(ready); clear(); }}><Glyph name="up" size={17}/>Do next</button>}
+      {start && <Tip label={start.label}><button type="button" className="o-chip" data-starts="" aria-label={start.label} onClick={() => { start.run(); clear(); }}><Glyph name="prompt" size={17}/>Start</button></Tip>}</>}
     {[fields.status, fields.priority, fields.assignee].map(field => <Chip key={field.key} field={{...field, text: field.label}} name={field.label + ' of the picked'}/>)}
     {one && <Chip field={{...fields.project, text: 'Project'}} name="Project of the picked"/>}
     {fields.about && <Chip field={{...fields.about, text: 'Part'}} name="Part of the picked"/>}
@@ -138,12 +141,12 @@ function Composer({agency, written, marked, start, to: [to, setTo], mode: [mode,
 }
 
 // On a record the input comments on it or adds something new.
-function Turn({adding, turn, agent}: {adding: boolean; turn: (adding: boolean) => void; agent: ReturnType<typeof useAgent>['name']}) {
+function Turn({adding, turn, agent, talk}: {adding: boolean; turn: (adding: boolean) => void; agent: ReturnType<typeof useAgent>['name']; talk?: string}) {
   const add = agent ? 'Tell ' + agentNames[agent] + ' what needs doing' : 'Add something new';
   const side = (label: string, to: boolean, icon: ReactNode) =>
     <Tip label={label}><button type="button" aria-label={label} aria-pressed={adding === to} onClick={() => turn(to)}>{icon}</button></Tip>;
   return <span className="o-turn" role="group" aria-label="What to write" data-adding={adding || undefined}>
-    {side('Write a comment', false, <MessageCircle size={18}/>)}{side(add, true, agent ? <AgentLogo name={agent}/> : <Plus size={19}/>)}</span>;
+    {side(talk ? 'Message ' + talk : 'Write a comment', false, <MessageCircle size={18}/>)}{side(add, true, agent ? <AgentLogo name={agent}/> : <Plus size={19}/>)}</span>;
 }
 
 export function Dock({toast}: {toast: boolean}) {
@@ -153,10 +156,10 @@ export function Dock({toast}: {toast: boolean}) {
   const page = usePanel(state => state.page), box = useRef<HTMLDivElement>(null), line = useRef<HTMLDivElement>(null);
   // A record opens on its own discussion; a switch to adding holds until another one opens.
   const [asked, ask] = useState('');
-  const about = opened && item && !item.readOnly ? item : undefined, adding = !about || asked === page;
+  const about = opened && item && !item.readOnly ? item : undefined, talk = useAgentBox(about), here = page + (talk ? ' agent ' + talk.account : ''), adding = !about || asked === here;
   function turn(adding: boolean) {
     // The field is there at once, so letters typed right after the switch land in it.
-    flushSync(() => ask(adding ? page : ''));
+    flushSync(() => ask(adding ? here : ''));
     line.current?.querySelector('textarea')?.focus({preventScroll: true});
   }
   const keys = useRef<Record<string, () => void>>({});
@@ -189,11 +192,11 @@ export function Dock({toast}: {toast: boolean}) {
   const picked = chosen.size && !opened ? items.filter(i => chosen.has(recordKey(i)) && canEdit(i)) : [];
   // A preference, also one changed in another tab, must not redirect a note or private words to an agent. Only a pick made for them does.
   const own = (draft.draft?.values.destination === 'note' || draft.draft?.values.visibleTo === 'me') && draft.draft;
-  const start = about ? <Turn adding={adding} turn={turn} agent={own ? undefined : agency.name}/> :
+  const start = about ? <Turn adding={adding} turn={turn} talk={talk?.name} agent={own ? undefined : agency.name}/> :
     <AgentMenu agency={own ? {...agency, name: undefined, choose: name => {
       if (name) draft.store({values: {...own.values, destination: 'backlog', visibleTo: ''}});
       agency.choose(name);
     }} : agency}/>;
   return <div ref={box} className="o-dock">{toast && <Toast/>}<div ref={line}>{!picked.length && <Jobs agency={agency}/>}
-    <div className="o-line">{picked.length ? <Bulk list={picked}/> : adding ? <Composer agency={agency} written={written} marked={marked} start={start} to={to} mode={mode}/> : <CommentBox key={page} item={about} start={start}/>}</div></div></div>;
+    <div className="o-line">{picked.length ? <Bulk list={picked}/> : adding ? <Composer agency={agency} written={written} marked={marked} start={start} to={to} mode={mode}/> : <CommentBox key={here} item={about!} start={start} agent={talk}/>}</div></div></div>;
 }

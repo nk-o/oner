@@ -23,6 +23,8 @@ const invalid = { status: 400, reason: 'invalid', error: 'Invalid field.' };
 export const accountVersion = id => sha(JSON.stringify([cloudScope(), id]));
 const otherAccount = { status: 409, reason: 'workspace', error: 'Another Oner Cloud account signed in meanwhile. Reload to save as that account.' };
 
+export const accountRefusal = ({ team }) => sessionStatus() !== 'signed_in' ? signIn : team !== accountVersion(signedInMember()?.id) ? otherAccount : undefined;
+
 // Team projects, records and people for the panel, or why there are none. Oner Cloud builds them
 // in one request, as for its own page; reading each project apart cost dozens of requests on
 // every refresh of an open page.
@@ -33,8 +35,8 @@ export async function cloudProjects({ item, map } = {}) {
   if (status === 'expired') return { status, warning: expired };
   try {
     const query = { ...(item && { item, scope: cloudScope() }), ...(map && { map }) };
-    const { projects, groups, order, teamOrder, items, workspaces, next, notes, proposals, settled } = await api('GET', '/api/projects', { query, headers: { 'x-profile': 'oner' }, held });
-    return { status, projects, groups, order, teamOrder, items, workspaces, next, notes, proposals, settled };
+    const { projects, groups, order, teamOrder, items, workspaces, next, notes, proposals, settled, amp, threads } = await api('GET', '/api/projects', { query, headers: { 'x-profile': 'oner' }, held });
+    return { status, projects, groups, order, teamOrder, items, workspaces, next, notes, proposals, settled, amp, threads };
   } catch (error) {
     if (!(error instanceof CloudRefusal)) throw error;
     if (error.code === 'session_expired') return { status: 'expired', warning: expired };
@@ -77,14 +79,17 @@ export const refusal = error => {
   return { status: error.status ?? 400, reason: error.status === 400 ? 'invalid' : 'workspace', error: error.message };
 };
 
-// Chats never enter the projects snapshot or its cache. Cloud checks the account again against the token it actually receives.
-export async function cloudChat(body) {
-  if (sessionStatus() !== 'signed_in') return signIn;
-  if (body.team !== accountVersion(signedInMember()?.id)) return otherAccount;
+// Chats and conversations with agents never enter the projects snapshot or its cache. Cloud checks the account again against
+// the token it actually receives.
+export async function cloudTalk(path, body) {
+  const refused = accountRefusal(body);
+  if (refused) return refused;
   try {
-    return await api('POST', '/api/chats', { body, headers: { origin: cloudUrl() } });
+    // Amp gets 20 seconds to start an agent, and its answer must not be lost here.
+    return await api('POST', path, { body, headers: { origin: cloudUrl() }, timeoutMs: 30_000 });
   } catch (error) {
-    return refusal(error);
+    // The page shows the way out beside these: the person's account, and their threads in Amp.
+    return { ...refusal(error), ...(['not_connected', 'unclear'].includes(error.code) && { reason: error.code }) };
   }
 }
 

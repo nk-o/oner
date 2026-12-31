@@ -47,7 +47,7 @@ export const byPriority = (a: RecordItem, b: RecordItem) => priorityRank(a) - pr
 
 export type Naming = {from?: string; papers?: RecordItem[]; retry?: string};
 /** `about` names the projects and groups an Undo needs, or the link it takes back, `unsaved` the form whose words it says are not saved. */
-type Toast = {text: string; action?: string; undo?: () => void; redo?: () => void; href?: string; alert?: boolean; pending?: boolean; about?: (string | null | undefined)[]; unsaved?: Element} | null;
+type Toast = {text: string; action?: string; undo?: () => void; redo?: () => void; href?: string; alert?: boolean; /** Only a new access token of Amp helps. */ connect?: boolean; pending?: boolean; about?: (string | null | undefined)[]; unsaved?: Element} | null;
 /** What a message lets the person take back or make again. A reminder does not take its place. */
 export const offers = (toast?: Toast) => toast?.undo ?? toast?.redo;
 /** Says why a sheet or a dialog stays: words in this form are not saved. */
@@ -131,7 +131,7 @@ function useDeskState() {
     setToast(said.current = next);
     resume();
   }
-  const failed = (error: unknown) => show({text: (error as Error).message, alert: true});
+  const failed = (error: unknown) => show({text: (error as Error).message, alert: true, connect: (error as Refusal).reason === 'not_connected'});
   /** Saves what the Undo of a message would take along. The message goes meanwhile and comes back when that is refused. */
   async function outdate<T>(about: string, save: () => Promise<T>) {
     const old = said.current;
@@ -637,15 +637,20 @@ function useDeskState() {
     // The card shows the answer at once, and who goes on with it only once it is saved. An Oner Cloud from before `lastWork` sends none.
     const {executor, author: holder, text: question} = item.question!, left = executor && !item.working && item.lastWork !== undefined &&
       {lastWork: {executor, holder, link: null, answer: {question, text, author: writer(item.scope) ?? 'Me', at: new Date().toISOString()}, result: null, saving: true}};
-    const status = choice?.status ?? (waits(item.status) ? 'To do' : item.status);
+    const status = choice?.status ?? (waits(item.status) ? 'To do' : item.status), id = crypto.randomUUID();
     try {
       // Own words stay in their field until they are saved, so a refusal does not lose them.
       await change(data => choice ? withItems(data, new Map([[recordKey(item), i => ({...edited(i, {status}), question: null, ...left})]])) : data, async () => {
-        await save({action: 'comment', uuid: item.uuid, id: crypto.randomUUID(), text, answerTo: item.question!.id, ...(choice && {choice: choice.label})}, item);
+        await save({action: 'comment', uuid: item.uuid, id, text, answerTo: item.question!.id, ...(choice && {choice: choice.label})}, item);
         if (!choice?.status && status !== item.status) await save({action: 'edit', uuid: item.uuid, changes: {status}, before: {status: item.status}}, item);
       });
       show({text: status === 'Done' ? 'Closed' : status === 'Canceled' ? 'Dropped' : status === 'Paused' ? 'Paused' :
         item.working ? item.working.executor.split(' · ')[0] + ' reads your answer when it checks in' : left ? 'Answer saved' : 'Answer saved in the task for the next agent', href: recordPath(item)});
+      // The agent that asked may be a thread of this person in Amp, which goes on once it is told, unless the task ended. Without that the answer waits in the task.
+      const asker = executor?.split(' · ')[0], href = recordPath(item) + '#agent';
+      if (executor && isMe(holder) && ctx.amp?.[item.uuid]) void post('/api/runs', {action: 'answer', team: workspace(item.scope)!.version, record: item.uuid, answer: id})
+        .then(({told}) => { if (told) show({text: asker + ' has your answer and goes on', href}); },
+          (error: Refusal) => show({text: `Your answer is saved, but ${asker} did not get it. ${error.message}`, alert: true, connect: error.reason === 'not_connected', href}));
       return true;
     } catch (error) { answered.current = 0; failed(error); return false; }
   }
