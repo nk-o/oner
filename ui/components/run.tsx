@@ -99,6 +99,7 @@ export function useWatch() {
 
 // The input at the bottom of the page writes to the agent while its conversation is on screen.
 export const useTalking = () => useHeard(() => talking);
+export const talksTo = (item: RecordItem) => talking && isOpen(item);
 
 const busy = ({state}: Talk) => state === 'starting' || state === 'working';
 /** Reads on while the conversation is on screen, from the last page it has. */

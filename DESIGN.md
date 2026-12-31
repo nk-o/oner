@@ -240,7 +240,8 @@ The input at the bottom writes to the agent while this tab is open and shows its
 as it, while the agent works. `N` still turns it to something new. A refused start or message says why, next to what
 helps: Try again, Connect Amp or Open in Amp, and a refused message returns to the input. A failed start takes no
 earlier conversation away. Several picked tasks start one by one from where the person is; those that need a
-repository choice first are left out, and the message names them and the ones refused.
+repository choice first are left out, and so is one whose conversation the person has open by its turn. The
+message names them and the ones refused.
 
 ## The input and the agent
 

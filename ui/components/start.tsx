@@ -12,7 +12,7 @@ import { Spin } from './list';
 import { archived, isOpen, kept, useProjects, type Data, type LastWork, type RecordItem } from './model';
 import { useMedia } from './people';
 import { Agent } from './rows';
-import { isStarting, runners, talkPath, useLaunch, useRun, type Runner } from './run';
+import { isStarting, runners, talkPath, talksTo, useLaunch, useRun, type Problem, type Runner } from './run';
 import { snapshot } from './store';
 
 type Key = 'amp' | 'claude' | 'codex' | 'cursor';
@@ -76,7 +76,9 @@ export function useStartAll(list: RecordItem[]) {
   if (!ready.length) return;
   const agent: Runner = kept('start') === 'claude-amp' ? 'claude' : 'amp', name = runners[agent], label = 'Start in ' + name;
   return {label, async run() {
-    show({text: ready.length > 1 ? `Starting ${ready.length} tasks in ${name}…` : `Starting ${name}…`});
+    // The menu of an open task starts it in sight, as its button does.
+    const [one] = ready, alone = list.length === 1;
+    if (!alone || !isOpen(one)) show({text: ready.length > 1 ? `Starting ${ready.length} tasks in ${name}…` : `Starting ${name}…`});
     const refused = new Map<string, {ids: string[]; reason?: string}>(), left = asks.map(item => item.id), changed: string[] = [];
     let done = 0;
     for (const item of ready) {
@@ -85,14 +87,15 @@ export function useStartAll(list: RecordItem[]) {
       if (!now || !own || !idle(own, now) || now.amp?.[item.uuid] !== amp![item.uuid]) { changed.push(item.id); continue; }
       const {repo, repos, inAmp} = where(own, now.projectFor);
       if (!repo && repos.length) { left.push(item.id); continue; }
-      // The page stays as it is: the person may be writing on this very task by now.
-      const problem = await start(own, {agent, prompt: told(links.prompt(own), repo), project: inAmp.get(repo ?? '')}, false);
+      // The page stays as it is: the person may be writing on this very task by now, or to the agent it has.
+      const problem: Problem | undefined = item !== one && talksTo(own) ? {text: 'Not started while its conversation is open'} :
+        await start(own, {agent, prompt: told(links.prompt(own), repo), project: inAmp.get(repo ?? '')}, alone);
       if (problem) refused.set(problem.text, {reason: problem.reason, ids: [...refused.get(problem.text)?.ids ?? [], item.id]});
       else done++;
     }
-    const [one] = ready, connect = [...refused.values()].some(({reason}) => reason === 'not_connected');
-    if (list.length === 1 && !left.length && !changed.length) return show(refused.size ? {alert: true, text: [...refused.keys()][0], connect, href: talkPath(one)} : {text: name + ' started', href: talkPath(one)});
-    show({alert: !!refused.size || !!left.length, connect, text: [`${done} of ${ready.length + asks.length} started in ${name}`, ...[...refused].map(([text, {ids}]) => ids.join(', ') + ': ' + text),
+    const connect = [...refused.values()].some(({reason}) => reason === 'not_connected');
+    if (alone && !left.length && !changed.length) return isOpen(one) ? undefined : show(refused.size ? {alert: true, text: [...refused.keys()][0], connect, href: talkPath(one)} : {text: name + ' started', href: talkPath(one)});
+    show({alert: !!refused.size || !!left.length || !!changed.length, connect, text: [`${done} of ${ready.length + asks.length} started in ${name}`, ...[...refused].map(([text, {ids}]) => ids.join(', ') + ': ' + text),
       changed.length && changed.join(', ') + ' changed meanwhile', left.length && left.join(', ') + (left.length > 1 ? ' need' : ' needs') + ' a repository. Start from the task to choose it'].filter(Boolean).join('. ')});
   }};
 }

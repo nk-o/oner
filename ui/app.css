@@ -778,8 +778,9 @@ body:has(.o-flyout[data-open]) .o-dock { --under-card: clamp(0px, 342px + (var(-
 .o-dock > .o-toast[data-alert] span { max-height: max(42px, 100dvh - var(--low) - var(--dock, 54px) - var(--lift) - 24px); overflow-y: auto; scrollbar-color: #ffffff59 transparent; }
 /* On a phone two buttons beside a reason would leave it a narrow column. */
 @media (max-width: 480px) {
-  .o-dock > .o-toast[data-alert]:has(> a) { flex-wrap: wrap; justify-content: flex-end; }
-  .o-dock > .o-toast[data-alert]:has(> a) span { flex: 1 0 100%; max-height: max(42px, 100dvh - var(--low) - var(--dock, 54px) - var(--lift) - 56px); }
+  :is(.o-dock,.o-main,.o-left) > .o-toast[data-alert]:has(> a) { flex-wrap: wrap; justify-content: flex-end; }
+  :is(.o-dock,.o-main,.o-left) > .o-toast[data-alert]:has(> a) span { flex: 1 0 100%; }
+  .o-dock > .o-toast[data-alert]:has(> a) span { max-height: max(42px, 100dvh - var(--low) - var(--dock, 54px) - var(--lift) - 56px); }
 }
 /* Over an open card it lies where it always does; on a phone at the very end of the window, and the card ends above it. */
 .o-heard > .o-toast { position: fixed; z-index: 21; inset: auto 0 84px var(--side); margin-inline: auto; max-width: min(740px, 100% - 44px - var(--side)); }
@@ -1542,6 +1543,11 @@ a.o-chip { display: inline-flex; align-items: center; }
 .o-brim .o-toast[data-alert] { align-items: stretch; }
 .o-brim .o-toast[data-alert] span { overflow-y: auto; scrollbar-color: #ffffff59 transparent; }
 .o-brim .o-toast[data-alert] > :is(a,button) { align-self: center; }
+@media (max-width: 480px) {
+  .o-sheet[data-open]:not([data-low]) .o-brim .o-toast[data-alert]:has(> a) { display: grid; grid-template: minmax(0,1fr) auto / 1fr auto auto; }
+  .o-sheet[data-open]:not([data-low]) .o-brim .o-toast[data-alert]:has(> a) span { grid-column: 1 / -1; }
+  .o-sheet[data-open]:not([data-low]) .o-brim .o-toast[data-alert] > a { justify-self: end; }
+}
 /* In a low window it is one line at the upper edge, clear of the words being typed. A longer one scrolls, and the top of its next line says so. */
 .o-sheet[data-low] .o-brim { top: calc(100% - 100dvh + 2px); }
 .o-sheet[data-low] .o-brim .o-toast { height: 32px; min-height: 0; padding-block: 0; }

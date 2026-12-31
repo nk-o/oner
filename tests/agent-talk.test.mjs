@@ -183,7 +183,8 @@ test('several starts leave out a task the person started and stopped meanwhile',
   await page.getByRole('link', { name: 'Open in Amp' }).waitFor();
   await page.getByRole('button', { name: 'Start in Amp' }).waitFor();
   first();
-  await page.getByText('1 of 2 started in Amp. T-2 changed meanwhile').waitFor();
+  // As a reason it wraps on a phone and stays longer.
+  await page.getByRole('alert').getByText('1 of 2 started in Amp. T-2 changed meanwhile').waitFor();
   assert.deepEqual(asked('start').map(call => call.record), ['u-1', 'u-2']);
 });
 
@@ -225,6 +226,50 @@ test('a start that waited its turn leaves the page to the person writing on it',
   await page.clock.runFor(61_000);
   assert.equal((await check).postDataJSON().team, 'v1');
   assert.equal(asked('talk').length, 0);
+});
+
+test('a start that waited its turn takes no conversation the person has open', chromiumTest, async t => {
+  let first;
+  const { page, asked } = await open(t, { tasks: [{}, { executor: 'Amp' }], amp: { 'u-2': thread(2) }, runs: {
+    start: async ({ record }, { data }) => {
+      if (record === 'u-1') await new Promise(done => { first = done; });
+      data.amp[record] = thread(record);
+      return { url: thread(record) };
+    },
+    say: () => ({ id: 'M-1' }),
+  } });
+  await page.goto(origin + '/');
+  await page.getByRole('link', { name: 'Backlog' }).click();
+  for (const n of [1, 2]) await page.getByRole('button', { name: 'Select Task ' + n }).click();
+  await page.getByRole('toolbar').getByRole('button', { name: 'Start in Amp' }).click();
+  await page.getByRole('link', { name: /Task 2/ }).first().click();
+  await page.getByRole('tab', { name: 'Agent' }).click();
+  const field = page.getByRole('textbox', { name: 'Message to Amp' });
+  await field.pressSequentially('Yes, drop ');
+  first();
+  await page.getByRole('alert').getByText('1 of 2 started in Amp. T-2: Not started while its conversation is open').waitFor();
+  await field.pressSequentially('the old table');
+  await field.press('Enter');
+  await page.waitForFunction(() => document.querySelector('.o-composer textarea').value === '');
+  assert.deepEqual(asked('say').map(({ url, text }) => [url, text]), [[thread(2), 'Yes, drop the old table']]);
+  assert.deepEqual(asked('start').map(call => call.record), ['u-1']);
+});
+
+test('the menu of an open task starts its agent in sight, again too', chromiumTest, async t => {
+  let n = 1;
+  const { page, asked } = await open(t, { tasks: [{ executor: 'Amp' }], amp: { 'u-1': thread(1) }, screen: { viewport: { width: 900, height: 870 } }, runs: {
+    start: (_, { data }) => ({ url: data.amp['u-1'] = thread(++n) }),
+  } });
+  await page.goto(origin + '/task/T-1');
+  for (const times of [1, 2]) {
+    await page.getByRole('button', { name: 'More actions' }).click();
+    await page.getByRole('menuitem', { name: 'Start in Amp' }).click();
+    await page.getByRole('tabpanel', { name: 'Agent' }).waitFor();
+    await page.locator(`.o-run a[href="${thread(times + 1)}"]`).first().waitFor();
+    assert.equal(new URL(page.url()).hash, '#agent');
+    assert.equal(asked('start').length, times);
+  }
+  assert.equal(await page.locator('.o-toast:not([hidden])').count(), 0);
 });
 
 test('a refused start keeps the conversation the task has', chromiumTest, async t => {
