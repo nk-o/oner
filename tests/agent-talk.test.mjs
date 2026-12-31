@@ -272,6 +272,35 @@ test('the menu of an open task starts its agent in sight, again too', chromiumTe
   assert.equal(await page.locator('.o-toast:not([hidden])').count(), 0);
 });
 
+test('a refusal shows on every tab of the task but the one that says it already', chromiumTest, async t => {
+  let refuse;
+  const { page } = await open(t, { runs: {
+    start: () => new Promise(done => { refuse = () => done({ status: 409, error: 'Your Amp account is out of credits' }); }),
+  } });
+  const toast = page.locator('.o-toast').getByText('out of credits');
+  await page.goto(origin + '/');
+  await page.getByRole('link', { name: 'Backlog' }).click();
+  await page.getByRole('link', { name: /Task 1/ }).first().click({ button: 'right' });
+  await page.getByRole('menuitem', { name: 'Start in Amp' }).click();
+  await page.getByRole('link', { name: /Task 1/ }).first().click();
+  await page.getByRole('tab', { name: 'Agent' }).waitFor();
+  refuse();
+  await toast.waitFor();
+  await page.locator('.o-toast').getByRole('button', { name: 'Close' }).click();
+  await page.getByRole('button', { name: 'Start in Amp' }).click();
+  await page.getByRole('tabpanel', { name: 'Agent' }).getByText('Starting').waitFor();
+  await page.getByRole('tab', { name: /Discussion/ }).click();
+  refuse();
+  await toast.waitFor();
+  await page.locator('.o-toast').getByRole('button', { name: 'Close' }).click();
+  await page.getByRole('tab', { name: 'Agent' }).click();
+  await page.getByRole('button', { name: 'Try again' }).click();
+  await page.getByRole('tabpanel', { name: 'Agent' }).getByText('Starting').waitFor();
+  refuse();
+  await page.getByRole('button', { name: 'Try again' }).waitFor();
+  assert.equal(await toast.count(), 0);
+});
+
 test('a refused start keeps the conversation the task has', chromiumTest, async t => {
   const { page, data, refresh } = await open(t, { tasks: [{ executor: 'Codex · GPT-6.2 Sol' }], amp: { 'u-1': thread(1) }, runs: {
     start: () => ({ status: 502, reason: 'unclear', error: 'Amp did not say whether the agent started' }),

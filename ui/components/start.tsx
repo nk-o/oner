@@ -94,7 +94,7 @@ export function useStartAll(list: RecordItem[]) {
       else done++;
     }
     const connect = [...refused.values()].some(({reason}) => reason === 'not_connected');
-    if (alone && !left.length && !changed.length) return isOpen(one) ? undefined : show(refused.size ? {alert: true, text: [...refused.keys()][0], connect, href: talkPath(one)} : {text: name + ' started', href: talkPath(one)});
+    if (alone && !left.length && !changed.length) return talksTo(one) ? undefined : show(refused.size ? {alert: true, text: [...refused.keys()][0], connect, href: talkPath(one)} : {text: name + ' started', href: talkPath(one)});
     show({alert: !!refused.size || !!left.length || !!changed.length, connect, text: [`${done} of ${ready.length + asks.length} started in ${name}`, ...[...refused].map(([text, {ids}]) => ids.join(', ') + ': ' + text),
       changed.length && changed.join(', ') + ' changed meanwhile', left.length && left.join(', ') + (left.length > 1 ? ' need' : ' needs') + ' a repository. Start from the task to choose it'].filter(Boolean).join('. ')});
   }};
@@ -126,8 +126,8 @@ export function Start({item}: {item: RecordItem}) {
   async function start(to: Starter & {run: Runner}, at = repo) {
     pick(to, at);
     const problem = await launch(item, {agent: to.run, prompt: told(prompt, at), project: inAmp.get(at ?? '')});
-    // An open record shows the conversation, or why there is none.
-    if (!isOpen(item)) show(problem ? {text: problem.text, alert: true, connect: problem.reason === 'not_connected', href: talkPath(item)} : {text: to.name + ' started', href: talkPath(item)});
+    // Its conversation, where it is on screen, says so itself.
+    if (!talksTo(item)) show(problem ? {text: problem.text, alert: true, connect: problem.reason === 'not_connected', href: talkPath(item)} : {text: to.name + ' started', href: talkPath(item)});
   }
   const opens = (to: Starter & {run?: undefined}, at = repo) => {
     const href = to.link(prompt, at, inAmp.get(at ?? '')), web = href.startsWith('https:');

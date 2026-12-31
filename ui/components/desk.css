@@ -965,6 +965,7 @@ a.o-chip { display: inline-flex; align-items: center; }
   @media (max-height: 480px) {
     .o-left > .o-toast { position: absolute; z-index: 1; left: 10px; bottom: 12px; width: max-content; max-width: calc(100vw - 20px); }
     .o-left > .o-toast[data-alert] span { max-height: calc(100dvh - 40px); }
+    .o-left > .o-toast[data-alert]:has(> a) span { max-height: calc(100dvh - 72px); }
   }
   .o-deal h1 { font-size: 24px; }
   .o-deal-acts kbd { display: none; }
