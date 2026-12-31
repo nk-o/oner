@@ -141,7 +141,7 @@ test('picked tasks start one by one, those that need a repository first stay', c
   await page.getByRole('link', { name: 'Backlog' }).click();
   for (const n of [1, 2, 3]) await page.getByRole('button', { name: 'Select Task ' + n }).click();
   await page.getByRole('toolbar').getByRole('button', { name: 'Start in Amp' }).click();
-  await page.getByText('1 of 2 started. Amp is busy').waitFor();
+  await page.getByText('1 of 3 started in Amp. T-2: Amp is busy. T-3 needs a repository. Start from the task to choose it').waitFor();
   assert.deepEqual([asked('start').map(call => call.record), most], [['u-1', 'u-2'], 1]);
 });
 
@@ -162,6 +162,123 @@ test('an answer reaches the thread that asked, and Continue opens it here', chro
   await page.getByRole('button', { name: 'Blue' }).click();
   await page.getByText('Answer saved').waitFor();
   assert.equal(asked('answer').length, 1);
+});
+
+test('several starts leave out a task the person started and stopped meanwhile', chromiumTest, async t => {
+  let first;
+  const { page, asked } = await open(t, { tasks: [{}, {}], runs: {
+    start: async ({ record }, { data }) => {
+      if (record === 'u-1') await new Promise(done => { first = done; });
+      data.amp[record] = thread(record);
+      return { url: thread(record) };
+    },
+  } });
+  await page.goto(origin + '/');
+  await page.getByRole('link', { name: 'Backlog' }).click();
+  for (const n of [1, 2]) await page.getByRole('button', { name: 'Select Task ' + n }).click();
+  await page.getByRole('toolbar').getByRole('button', { name: 'Start in Amp' }).click();
+  // It ran and was stopped before its turn, so nothing works on it now.
+  await page.getByRole('link', { name: /Task 2/ }).first().click();
+  await page.getByRole('button', { name: 'Start in Amp' }).click();
+  await page.getByRole('link', { name: 'Open in Amp' }).waitFor();
+  await page.getByRole('button', { name: 'Start in Amp' }).waitFor();
+  first();
+  await page.getByText('1 of 1 started in Amp').waitFor();
+  assert.deepEqual(asked('start').map(call => call.record), ['u-1', 'u-2']);
+});
+
+test('a refused start keeps the conversation the task has', chromiumTest, async t => {
+  const { page, data, refresh } = await open(t, { tasks: [{ executor: 'Codex · GPT-6.2 Sol' }], amp: { 'u-1': thread(1) }, runs: {
+    start: () => ({ status: 502, reason: 'unclear', error: 'Amp did not say whether the agent started' }),
+    talk: ({ record }, { data }) => ({ url: data.amp[record], executor: 'Claude Code', state: 'idle', cursor: null, more: false, entries: [say('M-1', 'agent', 'Said in ' + data.amp[record].at(-1))] }),
+  } });
+  await page.goto(origin + '/task/T-1');
+  await page.getByRole('button', { name: 'Start in Amp' }).click();
+  await page.getByRole('alert').getByRole('link', { name: 'Your threads in Amp' }).waitFor();
+  await page.getByText('Said in 1').waitFor();
+  // Another agent had the task since; the thread keeps its own name.
+  await page.getByRole('textbox', { name: 'Message to Claude Code' }).fill('Go on');
+  assert.ok(await page.getByRole('button', { name: 'Send message' }).isEnabled());
+  await page.getByRole('button', { name: 'Send message' }).click();
+  await page.getByRole('alert').getByText('did not say').waitFor({ state: 'detached' });
+  await page.getByRole('button', { name: 'Start in Amp' }).click();
+  await page.getByRole('alert').getByText('did not say').waitFor();
+  // It did start, which the snapshot tells.
+  data.amp['u-1'] = thread(2);
+  await refresh();
+  await page.getByText('Said in 2').waitFor();
+  assert.equal(await page.getByRole('alert').filter({ hasText: 'did not say' }).count(), 0);
+});
+
+test('another account sees neither a start nor words to the agent', chromiumTest, async t => {
+  const { page, data, refresh } = await open(t, { tasks: [{}, { executor: 'Amp' }], amp: { 'u-2': thread(2) }, runs: {
+    start: () => ({ status: 409, error: 'Your Amp account is out of credits' }), say: () => ({ status: 409, error: 'This thread is archived in Amp' }),
+  } });
+  await page.goto(origin + '/task/T-2#agent');
+  const field = page.getByRole('textbox', { name: 'Message to Amp' });
+  await field.fill('Only for my agent');
+  await field.press('Enter');
+  await page.getByRole('alert').getByText('archived').waitFor();
+  await page.getByRole('button', { name: 'Start in Amp' }).click();
+  await page.getByRole('alert').getByText('out of credits').waitFor();
+  Object.assign(data.workspaces[scope], { version: 'v2', memberId: 'ben', writer: 'Ben' });
+  data.amp = { 'u-2': thread(3) };
+  await refresh();
+  await page.getByText('out of credits').waitFor({ state: 'detached' });
+  await page.waitForFunction(() => document.querySelector('.o-composer textarea').value === '');
+  assert.equal(await page.getByText('Recover a draft').count(), 0);
+  assert.doesNotMatch(await page.locator('body').innerText(), /Only for my agent/);
+});
+
+test('refused words wait in the input for the agent, and N still adds a task', chromiumTest, async t => {
+  let refuse;
+  const { page, asked } = await open(t, { tasks: [{ executor: 'Amp' }], amp: { 'u-1': thread(1) }, runs: {
+    say: () => new Promise(done => { refuse = () => done({ status: 409, reason: 'not_connected', error: 'Amp no longer takes your access token' }); }),
+  } });
+  await page.goto(origin + '/task/T-1#agent');
+  const field = page.getByRole('textbox', { name: 'Message to Amp' });
+  await field.fill('Keep me');
+  await field.press('Enter');
+  await page.getByRole('tab', { name: /Discussion/ }).click();
+  await page.waitForFunction(() => document.querySelector('textarea[aria-label=Comment]'));
+  refuse();
+  await page.locator('.o-toast').getByRole('link', { name: 'Connect Amp' }).waitFor();
+  assert.equal(await page.getByRole('textbox', { name: 'Comment' }).inputValue(), '');
+  await page.getByRole('tab', { name: 'Agent' }).click();
+  assert.equal(await field.inputValue(), 'Keep me');
+  await page.getByRole('tab', { name: 'Agent' }).press('n');
+  await page.getByRole('textbox', { name: 'New record' }).waitFor();
+  await page.getByRole('button', { name: 'Message Amp' }).click();
+  assert.equal(await field.inputValue(), 'Keep me');
+  await field.fill('x'.repeat(20_001));
+  await field.press('Enter');
+  await page.getByRole('alert').getByText('up to 20,000 characters').waitFor();
+  assert.equal(asked('say').length, 1);
+});
+
+test('a thread that comes later leaves the person on the tab they are on', chromiumTest, async t => {
+  const { page, data, refresh } = await open(t);
+  await page.goto(origin + '/task/T-1#agent');
+  const field = page.getByRole('textbox', { name: 'Comment' });
+  await field.fill('Half a thought');
+  data.amp['u-1'] = thread(1);
+  await refresh();
+  await page.getByRole('tab', { name: 'Agent' }).waitFor();
+  assert.equal(await field.inputValue(), 'Half a thought');
+  assert.equal(await page.getByRole('tab', { name: 'Task' }).getAttribute('aria-selected'), 'true');
+});
+
+test('an answer that drops the task stays with it, and one Amp refuses says so', chromiumTest, async t => {
+  const question = { id: 'q-1', text: 'Go on?', choices: [{ label: 'Drop it', status: 'Canceled' }], author: 'Rae', executor: 'Amp', askedAt: new Date().toISOString() };
+  const { page, asked } = await open(t, { tasks: [{ status: 'Needs decision', question }, { status: 'Needs decision', question: { ...question, id: 'q-2', choices: [{ label: 'Go on' }] } }],
+    amp: { 'u-1': thread(1), 'u-2': thread(2) }, runs: { answer: () => ({ status: 409, error: 'This thread is archived in Amp' }) } });
+  await page.goto(origin + '/task/T-1');
+  await page.getByRole('button', { name: 'Drop it' }).click();
+  await page.getByText('Dropped').waitFor();
+  await page.goto(origin + '/task/T-2');
+  await page.getByRole('button', { name: 'Go on' }).click();
+  await page.getByText('Your answer is saved, but Amp did not get it. This thread is archived in Amp').waitFor();
+  assert.deepEqual(asked('answer').map(call => call.record), ['u-2']);
 });
 
 test('without Amp the agents open as before, and the menu offers to connect it', chromiumTest, async t => {

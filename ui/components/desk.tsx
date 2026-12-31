@@ -47,7 +47,7 @@ export const byPriority = (a: RecordItem, b: RecordItem) => priorityRank(a) - pr
 
 export type Naming = {from?: string; papers?: RecordItem[]; retry?: string};
 /** `about` names the projects and groups an Undo needs, or the link it takes back, `unsaved` the form whose words it says are not saved. */
-type Toast = {text: string; action?: string; undo?: () => void; redo?: () => void; href?: string; alert?: boolean; pending?: boolean; about?: (string | null | undefined)[]; unsaved?: Element} | null;
+type Toast = {text: string; action?: string; undo?: () => void; redo?: () => void; href?: string; alert?: boolean; /** Only a new access token of Amp helps. */ connect?: boolean; pending?: boolean; about?: (string | null | undefined)[]; unsaved?: Element} | null;
 /** What a message lets the person take back or make again. A reminder does not take its place. */
 export const offers = (toast?: Toast) => toast?.undo ?? toast?.redo;
 /** Says why a sheet or a dialog stays: words in this form are not saved. */
@@ -131,7 +131,7 @@ function useDeskState() {
     setToast(said.current = next);
     resume();
   }
-  const failed = (error: unknown) => show({text: (error as Error).message, alert: true});
+  const failed = (error: unknown) => show({text: (error as Error).message, alert: true, connect: (error as Refusal).reason === 'not_connected'});
   /** Saves what the Undo of a message would take along. The message goes meanwhile and comes back when that is refused. */
   async function outdate<T>(about: string, save: () => Promise<T>) {
     const old = said.current;
@@ -634,8 +634,11 @@ function useDeskState() {
       show({text: status === 'Done' ? 'Closed' : status === 'Canceled' ? 'Dropped' : status === 'Paused' ? 'Paused' :
         item.working ? item.working.executor.split(' · ')[0] + ' reads your answer when it checks in' : left ? 'Answer saved' : 'Answer saved in the task for the next agent', href: recordPath(item)});
       // The agent that asked may be a thread of this person in Amp, which goes on once it is told. Without that the answer waits in the task.
-      if (executor && isMe(holder) && ctx.amp?.[item.uuid]) void post('/api/runs', {action: 'answer', team: workspace(item.scope)!.version, record: item.uuid, answer: id})
-        .then(({told}) => { if (told) show({text: executor.split(' · ')[0] + ' has your answer and goes on', href: recordPath(item) + '#agent'}); }, () => {});
+      // An answer that ends or pauses the task leaves nothing to go on with.
+      const asker = executor?.split(' · ')[0], href = recordPath(item) + '#agent';
+      if (executor && isMe(holder) && ctx.amp?.[item.uuid] && !closed({status}) && status !== 'Paused') void post('/api/runs', {action: 'answer', team: workspace(item.scope)!.version, record: item.uuid, answer: id})
+        .then(({told}) => { if (told) show({text: asker + ' has your answer and goes on', href}); },
+          (error: Refusal) => show({text: `Your answer is saved, but ${asker} did not get it. ${error.message}`, alert: true, connect: error.reason === 'not_connected', href}));
       return true;
     } catch (error) { answered.current = 0; failed(error); return false; }
   }

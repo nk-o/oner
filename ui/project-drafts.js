@@ -50,6 +50,8 @@ export async function projectDrafts(profile) {
         try {
           const owner = JSON.parse(key.slice(base.length, key.lastIndexOf(':')));
           if (owner.length !== address.length || owner[0] !== address[0] || owner[4] !== address[4]) return [];
+          // What one member wrote to their own agent is not for the next one to read.
+          if (address[4] === 'agent' && owner[1] !== address[1]) return [];
           if (owner[2] !== address[2] && !(unavailable && value.values.bookmark === address[2])) return [];
           if (owner[3] !== address[3] && !unavailable && !value.privateCopy) return [];
           const own = includeOwn && key === keyFor(owner);

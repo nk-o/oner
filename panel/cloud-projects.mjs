@@ -86,8 +86,8 @@ export async function cloudTalk(path, body) {
     // Amp gets 20 seconds to start an agent, and its answer must not be lost here.
     return await api('POST', path, { body, headers: { origin: cloudUrl() }, timeoutMs: 30_000 });
   } catch (error) {
-    // Only the person can help here, on their account page.
-    return { ...refusal(error), ...(error.code === 'not_connected' && { reason: error.code }) };
+    // The page shows the way out beside these: the person's account, and their threads in Amp.
+    return { ...refusal(error), ...(['not_connected', 'unclear'].includes(error.code) && { reason: error.code }) };
   }
 }
 

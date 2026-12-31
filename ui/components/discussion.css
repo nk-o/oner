@@ -100,4 +100,7 @@
 .o-run-says { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; font-size: 14px; }
 .o-run-says > .o-chip { color: var(--ink); }
 .o-run-says a { text-decoration: underline; text-underline-offset: 2px; }
+.o-ask a { text-decoration: underline; text-underline-offset: 2px; }
+.o-composer .o-stop { background: var(--fill1); color: var(--ink); }
+.o-composer .o-stop:enabled:is(:hover,:active) { background: var(--fill2); }
 .o-composer > span.o-type { pointer-events: none; }

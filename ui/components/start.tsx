@@ -9,10 +9,11 @@ import { CopyPrompt, useLinks } from './detail';
 import { InSidebar, leftOf } from './flyout';
 import { Glyph } from './glyphs';
 import { Spin } from './list';
-import { archived, isOpen, kept, useProjects, type LastWork, type RecordItem } from './model';
+import { archived, isOpen, kept, useProjects, type Data, type LastWork, type RecordItem } from './model';
 import { useMedia } from './people';
 import { Agent } from './rows';
 import { isStarting, runners, talkPath, useLaunch, useRun, type Runner } from './run';
+import { snapshot } from './store';
 
 type Key = 'amp' | 'claude' | 'codex' | 'cursor';
 type Starter = {key: Key; name: string; logo: string; run?: undefined; link: (prompt: string, repo?: string, amp?: string) => string} | {key: Runner | 'claude-amp'; name: string; logo: string; run: Runner};
@@ -37,9 +38,11 @@ const listen = (listener: () => void) => {
 const keep = (key: string, value: string) => { kept(key, value); listeners.forEach(listener => listener()); };
 const useKept = (key: string) => useSyncExternalStore(listen, () => kept(key));
 
+const idle = (item: RecordItem, account: Pick<Data, 'amp' | 'workspace'>) =>
+  !!item.id && !isDocument(item.kind) && !closed(item) && !archived(item) && !item.question && !item.working && !item.lastWork?.saving && !isStarting(item, account);
 function useIdle() {
-  const {canEdit} = useDesk();
-  return (item: RecordItem) => !!item.id && !isDocument(item.kind) && !closed(item) && !archived(item) && !item.question && !item.working && !item.lastWork?.saving && !isStarting(item) && canEdit(item);
+  const {canEdit} = useDesk(), account = useProjects();
+  return (item: RecordItem) => idle(item, account) && canEdit(item);
 }
 
 /** Once Amp is connected, Oner starts Amp and Claude Code there itself, and the others still open on the computer. */
@@ -47,9 +50,9 @@ const inOner: Starter[] = [{key: 'amp', name: runners.amp, logo: 'Amp', run: 'am
 
 /** Without a task to hand over, or an agent that could read it here, there is nothing to choose from. */
 function useStarters(item: RecordItem): Starter[] {
-  const {amp} = useProjects(), idle = useIdle(), touch = useMedia('(hover: none)');
+  const {amp} = useProjects(), free = useIdle(), touch = useMedia('(hover: none)');
   useRun(item);
-  if (!idle(item)) return [];
+  if (!free(item)) return [];
   const all = {...starters, ...(touch && {claude: claudeOnPhone})}, runs = amp && item.scope;
   // A phone has no app to open for those that work on a computer. A record kept on this computer is out of reach for the ones that work elsewhere.
   const opened = (Object.keys(all) as Key[]).filter(key => (touch ? item.scope && !all[key].near : item.scope || all[key].near) && !(runs && key === 'amp')).map(key => ({key, ...all[key]}));
@@ -68,20 +71,29 @@ function useRepos() {
 
 /** Starts those of the records that need no question first, each with an agent of its own. Nothing while Amp is not connected. */
 export function useStartAll(list: RecordItem[]) {
-  const {amp} = useProjects(), {show} = useDesk(), idle = useIdle(), where = useRepos(), links = useLinks(), start = useLaunch();
-  const ready = amp ? list.filter(item => item.scope && idle(item) && (where(item).repo || !where(item).repos.length)) : [];
+  const {amp} = useProjects(), {show} = useDesk(), free = useIdle(), where = useRepos(), links = useLinks(), start = useLaunch();
+  const [ready = [], asks = []] = amp ? [true, false].map(set => list.filter(item => item.scope && free(item) && set === !!(where(item).repo || !where(item).repos.length))) : [];
   if (!ready.length) return;
   const agent: Runner = kept('start') === 'claude-amp' ? 'claude' : 'amp', name = runners[agent], label = 'Start in ' + name;
   return {label, async run() {
     show({text: ready.length > 1 ? `Starting ${ready.length} tasks in ${name}…` : `Starting ${name}…`});
-    const problems: string[] = [];
+    const refused = new Map<string, {ids: string[]; reason?: string}>();
+    let done = 0;
     for (const item of ready) {
+      // The person may have started this one, or done with it, while those before it were on their way.
+      const now = snapshot(), own = now?.items.find(i => i.uuid === item.uuid && i.scope === item.scope);
+      if (!now || !own || !idle(own, now) || now.amp?.[item.uuid] !== amp![item.uuid]) continue;
       const {repo, inAmp} = where(item), problem = await start(item, {agent, prompt: told(links.prompt(item), repo), project: inAmp.get(repo ?? '')});
-      if (problem) problems.push(problem);
+      if (problem) refused.set(problem.text, {reason: problem.reason, ids: [...refused.get(problem.text)?.ids ?? [], item.id]});
+      else done++;
     }
-    const [one] = ready, done = ready.length - problems.length;
-    if (problems.length) show({alert: true, text: (ready.length > 1 ? `${done} of ${ready.length} started. ` : '') + problems[0]});
-    else show(ready.length > 1 ? {text: done + ' tasks started in ' + name} : {text: name + ' started', href: talkPath(one)});
+    const total = done + [...refused.values()].flatMap(({ids}) => ids).length + asks.length;
+    if (!total) return show({text: 'Already started'});
+    const [one] = ready, connect = [...refused.values()].some(({reason}) => reason === 'not_connected');
+    if (list.length === 1) return show(refused.size ? {alert: true, text: [...refused.keys()][0], connect, href: talkPath(one)} : {text: name + ' started', href: talkPath(one)});
+    const left = asks.map(item => item.id).join(', ');
+    show({alert: !!refused.size || !!left, connect, text: [`${done} of ${total} started in ${name}`, ...[...refused].map(([text, {ids}]) => ids.join(', ') + ': ' + text),
+      left && left + (asks.length > 1 ? ' need' : ' needs') + ' a repository. Start from the task to choose it'].filter(Boolean).join('. ')});
   }};
 }
 
@@ -112,7 +124,7 @@ export function Start({item}: {item: RecordItem}) {
     pick(to, at);
     const problem = await launch(item, {agent: to.run, prompt: told(prompt, at), project: inAmp.get(at ?? '')});
     // An open record shows the conversation, or why there is none.
-    if (!isOpen(item)) show(problem ? {text: problem, alert: true} : {text: to.name + ' started', href: talkPath(item)});
+    if (!isOpen(item)) show(problem ? {text: problem.text, alert: true, connect: problem.reason === 'not_connected', href: talkPath(item)} : {text: to.name + ' started', href: talkPath(item)});
   }
   const opens = (to: Starter & {run?: undefined}, at = repo) => {
     const href = to.link(prompt, at, inAmp.get(at ?? '')), web = href.startsWith('https:');

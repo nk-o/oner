@@ -1,4 +1,4 @@
-import { Fragment, useContext, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
+import { Fragment, useContext, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { ChevronDown, X } from 'lucide-react';
 import { ShareToChat } from './chat-task';
 import { Pop, single, Tip } from './controls';
@@ -27,6 +27,8 @@ export function useTaskTabs(item: RecordItem, paper: boolean) {
     history.replaceState(history.state, '', location.pathname + location.search + (to === 'task' ? '' : '#' + to));
     set(to);
   }
+  // The address may ask for an agent that is not here. One that comes later must not take the page from what the person does by then.
+  useEffect(() => { if (!paper && chosen !== view) { history.replaceState(history.state, '', location.pathname + location.search); set(view); } }, [chosen, view, paper]);
   useLayoutEffect(() => {
     const page = scroller();
     if (!page || paper) return;

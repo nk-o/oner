@@ -737,7 +737,7 @@ a.o-bubble:hover { background: var(--fill2); }
 .o-composer:not([data-active]):not(.o-bulk) .project { display: none; }
 .o-mine { display: grid; place-items: center; flex: none; height: 40px; padding: 0 4px; color: var(--quiet2); }
 /* The bar for picked rows names the same properties by the same signs. */
-.o-bulk { align-items: center; gap: 4px; margin: 0 auto; padding-left: 18px; width: fit-content; max-width: 100%; animation: rise .16s ease-out; }
+.o-bulk { flex-wrap: wrap; align-items: center; gap: 4px; margin: 0 auto; padding-left: 18px; width: fit-content; max-width: 100%; animation: rise .16s ease-out; }
 .o-bulk b { font-weight: 560; font-size: 14.5px; margin-right: 6px; white-space: nowrap; }
 .o-bulk b small { font-size: inherit; }
 /* On one line with the actions it stands under the count, which leaves them all inside the bar. */
@@ -1678,6 +1678,9 @@ a.o-chip { display: inline-flex; align-items: center; }
 .o-run-says { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; font-size: 14px; }
 .o-run-says > .o-chip { color: var(--ink); }
 .o-run-says a { text-decoration: underline; text-underline-offset: 2px; }
+.o-ask a { text-decoration: underline; text-underline-offset: 2px; }
+.o-composer .o-stop { background: var(--fill1); color: var(--ink); }
+.o-composer .o-stop:enabled:is(:hover,:active) { background: var(--fill2); }
 .o-composer > span.o-type { pointer-events: none; }
 
 .o-main[data-chatting]::after, .o-main[data-chatting] > .o-dock { display: none; }
@@ -2046,8 +2049,8 @@ button.s-rule:hover { background: var(--fill1); }
 .o-section > h2 a:has(.i) { min-width: 0; overflow-wrap: anywhere; }
 .o-beside .o-box .o-line-fact > span > small { display: block; margin: 0; line-height: 17px; overflow: hidden; text-overflow: ellipsis; }
 .o-beside [data-field=parts] small { max-width: 66%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.o-bulk:has([data-field=parts]) { flex-wrap: wrap; gap: 2px; }
-@container dock (min-width: 753px) { .o-bulk:has([data-field=parts]) :is(.o-chip,.trigger) { padding-inline: 6px 8px; } }
+.o-bulk:has([data-field=parts],[data-starts]) { gap: 2px; }
+@container dock (min-width: 753px) { .o-bulk:has([data-field=parts],[data-starts]) :is(.o-chip,.trigger) { padding-inline: 6px 8px; } }
 .o-composer [data-field="add to"] > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .o-composer .s-destination { font-size: 14px; color: var(--quiet2); max-width: 35%; text-overflow: ellipsis; white-space: nowrap; overflow: hidden; }
 .o-composer:not([data-active]):not(.o-bulk) .trigger.s-destination { display: inline-flex; }

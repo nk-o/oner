@@ -150,8 +150,8 @@ button.s-rule:hover { background: var(--fill1); }
 .o-section > h2 a:has(.i) { min-width: 0; overflow-wrap: anywhere; }
 .o-beside .o-box .o-line-fact > span > small { display: block; margin: 0; line-height: 17px; overflow: hidden; text-overflow: ellipsis; }
 .o-beside [data-field=parts] small { max-width: 66%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.o-bulk:has([data-field=parts]) { flex-wrap: wrap; gap: 2px; }
-@container dock (min-width: 753px) { .o-bulk:has([data-field=parts]) :is(.o-chip,.trigger) { padding-inline: 6px 8px; } }
+.o-bulk:has([data-field=parts],[data-starts]) { gap: 2px; }
+@container dock (min-width: 753px) { .o-bulk:has([data-field=parts],[data-starts]) :is(.o-chip,.trigger) { padding-inline: 6px 8px; } }
 .o-composer [data-field="add to"] > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .o-composer .s-destination { font-size: 14px; color: var(--quiet2); max-width: 35%; text-overflow: ellipsis; white-space: nowrap; overflow: hidden; }
 .o-composer:not([data-active]):not(.o-bulk) .trigger.s-destination { display: inline-flex; }

@@ -1,6 +1,6 @@
 // The parts of a record: what to do with it, its text and discussion, and what waits above the input. page.tsx puts them on a page.
 import { ArrowUp, ChevronRight } from 'lucide-react';
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { closed, composerDraftVersion, homeBucket, isDocument } from '../project-model.mjs';
 import { atEnd, single, useHeight } from './controls';
 import { open, useDesk, working } from './desk';
@@ -9,24 +9,29 @@ import { Discussion, type View } from './discussion';
 import { DraftCopy, useDraft } from './forms';
 import { Glyph, type GlyphName } from './glyphs';
 import { Replies } from './list';
-import { archived, isOpen, recordPath, useProjects, type RecordItem } from './model';
+import { archived, recordPath, useProjects, type RecordItem } from './model';
 import { scroller } from './overview';
-import { AgentTalk, type useAgentBox } from './run';
+import { AgentTalk, ConnectAmp, problemOf, talkPath, type Problem, type useAgentBox } from './run';
 import { readAgain, usePanel } from './store';
+
+// The input on screen takes back words that were refused, also when another one stood in its place while they were on their way.
+let shown: {place: string; by: object; free: () => boolean; back: (kept: {values: Record<string, string>} | null, problem: Problem) => void} | undefined;
 
 /** Comments on a record, or writes to the person's agent on it. */
 export function CommentBox({item, start, agent}: {item: RecordItem; start: ReactNode; agent?: ReturnType<typeof useAgentBox>}) {
   const {workspace, address, drafts} = useProjects();
   const {say, hold, show} = useDesk(), surface = agent ? 'agent' : 'composer';
   const {draft, store, recovery, changed} = useDraft(item, surface);
-  const [error, setError] = useState('');
+  const [error, setError] = useState<Problem>();
   const [posted, setPosted] = useState('');
-  const box = useRef<HTMLFormElement>(null);
-  const text = draft?.values.text ?? '', team = workspace(item.scope);
+  const text = draft?.values.text ?? '', team = workspace(item.scope), key = address(item, surface);
   const version = composerDraftVersion(item, team, draft?.values);
   const stale = changed || team?.version !== version;
-  const typed = useRef(text);
-  typed.current = text;
+  const self = useRef({}).current;
+  useLayoutEffect(() => {
+    const own = shown = {place: JSON.stringify(key), by: self, free: () => !text, back(kept, problem) { if (kept) store(kept); setError(problem); }};
+    return () => { if (shown === own) shown = undefined; };
+  });
   // The person's own comment lands at the end of the discussion; bring it into view.
   useEffect(() => {
     if (!posted || !item.comments.some(c => c.id === posted)) return;
@@ -36,21 +41,22 @@ export function CommentBox({item, start, agent}: {item: RecordItem; start: React
     setPosted('');
   }, [posted, item.comments, item.kind]);
   return <>{recovery}
-    {(error || text && stale) && <small className="o-ask" role="alert">{error || 'The account changed. Copy your text and reload the page.'}</small>}
-    <form ref={box} className="o-composer" onSubmit={async event => {
+    {(error || text && stale) && <small className="o-ask" role="alert">{error?.text ?? 'The account changed. Copy your text and reload the page.'}{error?.reason === 'not_connected' && <> <ConnectAmp/></>}</small>}
+    <form className="o-composer" onSubmit={async event => {
       event.preventDefault();
       if (!text.trim() || stale || agent && !agent.ready) return;
-      setError('');
-      const {values} = draft!, key = address(item, surface);
+      setError(undefined);
+      const {values} = draft!;
       if (!agent) setPosted(values.uuid);
       store(null);
       try { await hold<unknown>(key, values, () => agent ? agent.send(values.uuid, text.trim()) : say(item, values.uuid, text.trim())); }
       catch (error) {
-        const kept = {values: {...values, tried: '1'}};
-        if (box.current ? !typed.current : !isOpen(item) && !drafts.read(key)) store(kept);
-        else try { drafts.saveCopy(key, values.uuid, kept); } catch {}
-        if (box.current) setError((error as Error).message);
-        else show({text: `Your ${agent ? 'message was not sent' : 'comment was not saved'} and waits on its record. ` + (error as Error).message, alert: true, href: recordPath(item)});
+        const kept = {values: {...values, tried: '1'}}, problem = problemOf(error), here = shown?.place === JSON.stringify(key) ? shown : undefined;
+        const free = here ? here.free() : !drafts.read(key);
+        try { if (!free) drafts.saveCopy(key, values.uuid, kept); else if (!here) drafts.save(key, kept); } catch {}
+        // Beside other words, a reason names what it is about.
+        if (here && (free || here.by === self)) here.back(free ? kept : null, problem);
+        else show({text: `Your ${agent ? 'message was not sent' : 'comment was not saved'} and waits on its record. ` + problem.text, alert: true, connect: problem.reason === 'not_connected', href: agent ? talkPath(item) : recordPath(item)});
       }
     }}>{agent?.start ?? start}
       <textarea name="text" rows={1} aria-label={agent ? 'Message to ' + agent.name : 'Comment'} placeholder={agent ? `Message ${agent.name}…` : 'Write a comment…'} value={text} onFocus={atEnd}

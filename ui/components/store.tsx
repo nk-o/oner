@@ -58,6 +58,8 @@ const subscribe = (listener: () => void) => {
   listeners.add(listener);
   return () => { listeners.delete(listener); };
 };
+/** What the page knows now, for work that goes on after its component is gone. */
+export const snapshot = () => state.data;
 export const usePanel = <T,>(pick: (state: State) => T) => useSyncExternalStore(subscribe, () => pick(state));
 export const lend = (desk: Desk) => publish({desk});
 
