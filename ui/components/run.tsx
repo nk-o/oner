@@ -93,8 +93,8 @@ function useTalk(item: RecordItem, thread?: string) {
       let rest = 10_000;
       try {
         const got: Talk = await call(item, 'talk', {cursor}), ids = new Set(got.entries.map(entry => entry.id));
-        // Another thread took the record: the snapshot names it next.
-        if (got.url !== thread) void wake();
+        // Another thread took the record, or the agent took it up or left it: the record says so next.
+        if (got.url !== thread || had && had.state !== got.state) void wake();
         const entries = cursor && got.url === thread ? [...had!.entries.filter(entry => !ids.has(entry.id)), ...got.entries] : got.entries;
         const words = sent.get(got.url)?.filter(({id, text}) => !entries.some(e => e.id === id || e.by === 'me' && e.text === text && !had?.entries.some(old => old.id === e.id)));
         put(sent, got.url, words?.length ? words : undefined);
