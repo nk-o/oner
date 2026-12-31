@@ -740,8 +740,7 @@ a.o-chip { display: inline-flex; align-items: center; }
 .o-flyout .edit-project .line { padding: 2px 4px; }
 /* A name in Amp looks like the repository's own, so its line says which one it is also once it is filled. */
 .o-in-amp { position: relative; display: grid; }
-.o-in-amp > span { position: absolute; inset: 0 auto 0 10px; display: flex; align-items: center; font-size: 14px; color: var(--quiet); pointer-events: none; }
-.o-in-amp:has(:disabled) > span { opacity: .48; }
+.o-in-amp > span { position: absolute; inset: 0 auto 0 10px; display: flex; align-items: center; font-size: 14px; color: var(--quiet); }
 .o-flyout .edit-project .o-in-amp > input { padding-left: 120px; }
 /* In a window a keyboard made low, or under many rules, the form reaches below the end of its card. Save stays in sight there, and what is being written stays above it. */
 .o-flyout:has(.edit-project) { scroll-padding-bottom: 42px; }

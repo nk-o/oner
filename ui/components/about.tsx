@@ -50,11 +50,11 @@ export type Repository = Said & {name: string; url?: string};
 export type SaveRepository = (repos: Record<string, Said | null>, raw?: string) => Promise<unknown>;
 export function EditRepository({repo, others, save, close}: {repo?: Repository; others: string[]; save: SaveRepository; close: () => void}) {
   // What it said as the form opened. Somebody else may change one line meanwhile, so only the lines changed here are sent.
-  const [was] = useState({role: '', amp: '', ...repo}), [name, setName] = useState(''), [role, setRole] = useState(was.role), [amp, setAmp] = useState(was.amp), {busy, error, send} = useSend(), {outdate} = useDesk(), {project} = useProjects();
+  const [was] = useState({role: repo?.role ?? '', amp: repo?.amp ?? ''}), [name, setName] = useState(''), [role, setRole] = useState(was.role), [amp, setAmp] = useState(was.amp), {busy, error, send} = useSend(), {outdate} = useDesk(), {project} = useProjects();
   const dirty = !!name || role !== was.role || amp !== was.amp, unsaved = dirty ? '' : undefined;
   // Start opens Amp for a team's tasks only, and knows the repositories of GitHub.
   const starts = !!project?.scope && /^(www\.)?github\.com\//.test(repo?.name ?? repositoryName(name) ?? 'github.com/');
-  const said: Said = {...(role.trim() !== was.role && {role: role.trim()}), ...(starts && amp.trim() !== was.amp && {amp: amp.trim()})};
+  const said: Said = {...(role.trim() !== was.role.trim() && {role: role.trim()}), ...(starts && amp.trim() !== was.amp && {amp: amp.trim()})};
   // Added once more, a repository would lose what is said about it.
   const put = (value: Said | null) => void send(async () => {
     const typed = repo?.name ?? repositoryName(name) ?? name.trim();

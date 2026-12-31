@@ -316,7 +316,7 @@ test('a repository of a team names its project in Amp, and each change of it can
   const scope = 'a'.repeat(64), id = `team:${scope}:p-1234567890`, repo = 'github.com/acme/tools', field = page.getByLabel('Project in Amp');
   const project = { id, name: 'Orchard', scope, shared: true, members: null, links: [{ title: repo, url: 'https://' + repo, role: 'Tools' }] };
   const team = { name: 'Farm', version: 'test', writer: 'Alex', people: ['Alex'], avatars: {}, memberId: 'alex', members: [{ id: 'alex', name: 'Alex' }] };
-  const said = () => project.links.map(({ role, amp }) => [role, amp]), sent = [];
+  const said = () => project.links.map(({ role, amp }) => [role, amp]), sent = [], late = [];
   await page.route(url => url.pathname === '/api/projects', route => {
     const body = route.request().postDataJSON();
     if (!body) return route.fulfill({ json: { cloud: 'signed_in', me: 'Alex', projects: [project], items: [], people: [], projectAliases: {}, workspaces: { [scope]: team } } });
@@ -326,7 +326,7 @@ test('a repository of a team names its project in Amp, and each change of it can
     }
     return route.fulfill({ json: { id } });
   });
-  await page.route('**/api/workspace?*', route => route.fulfill({ json: { repos: project.links.map(({ title, role, amp }) => ({ repo: title, role, amp })), tasks: [], rules: [] } }));
+  await page.route('**/api/workspace?*', route => route.fulfill({ json: { repos: [...project.links.map(({ title, role, amp }) => ({ repo: title, role, amp })), ...late], tasks: [], rules: [] } }));
   await open('/?project=' + id);
   await button('Edit ' + repo).click();
   await field.fill(' orchard/tools ');
@@ -385,6 +385,11 @@ test('a repository of a team names its project in Amp, and each change of it can
   await button('Save').click();
   await address.waitFor({ state: 'detached' });
   assert.deepEqual(sent.at(-1), {});
+  // The details may know a repository before the list does, and one without a name in Amp.
+  late.push({ repo: 'github.com/acme/late', role: '' });
+  await open('/?project=' + id);
+  await button('Edit github.com/acme/late').click();
+  assert.equal(await field.inputValue(), '');
   // A task of this computer goes to no agent elsewhere.
   await page.unrouteAll();
   await open('/project/' + garden);
