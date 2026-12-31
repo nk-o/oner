@@ -776,6 +776,11 @@ body:has(.o-flyout[data-open]) .o-dock { --under-card: clamp(0px, 342px + (var(-
 .o-main:has(.o-under .o-talk) > .o-dock > .o-toast { --level: 0px; --lift: min(42px - var(--low) + var(--answers), 100dvh - var(--low) - var(--dock, 54px) - 58px); }
 /* A long reason scrolls rather than take its buttons out of the window. */
 .o-dock > .o-toast[data-alert] span { max-height: max(42px, 100dvh - var(--low) - var(--dock, 54px) - var(--lift) - 24px); overflow-y: auto; scrollbar-color: #ffffff59 transparent; }
+/* On a phone two buttons beside a reason would leave it a narrow column. */
+@media (max-width: 480px) {
+  .o-dock > .o-toast[data-alert]:has(> a) { flex-wrap: wrap; justify-content: flex-end; }
+  .o-dock > .o-toast[data-alert]:has(> a) span { flex: 1 0 100%; max-height: max(42px, 100dvh - var(--low) - var(--dock, 54px) - var(--lift) - 56px); }
+}
 /* Over an open card it lies where it always does; on a phone at the very end of the window, and the card ends above it. */
 .o-heard > .o-toast { position: fixed; z-index: 21; inset: auto 0 84px var(--side); margin-inline: auto; max-width: min(740px, 100% - 44px - var(--side)); }
 /* Why a dialog stays rides on its upper edge, as on that of a sheet. */

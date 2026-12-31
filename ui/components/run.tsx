@@ -21,10 +21,11 @@ export type Problem = {text: string; reason?: string};
 type Talk = {url: string; executor?: string; state: 'starting' | 'working' | 'idle' | 'awaiting_approval' | 'error' | 'archived'; entries: Entry[]; cursor: string | null; more: boolean; problem?: Problem};
 export type Runner = 'amp' | 'claude';
 export const runners: Record<Runner, string> = {amp: 'Amp', claude: 'Claude Code'};
-/** A start of `account`, on its way or failed. `before` is the thread the record had: once the snapshot names another one, this is over. */
-type Launch = {account?: string; agent: Runner; prompt: string; project?: string; before?: string; url?: string; problem?: Problem};
+/** A start on its way, or one that failed. `before` is the thread the record had: once the snapshot names another one, this is over. */
+type Launch = {agent: Runner; prompt: string; project?: string; before?: string; url?: string; problem?: Problem};
 type Sent = {operation: string; text: string; id?: string};
 
+// By account and record.
 const launches = new Map<string, Launch>();
 // By thread, which only its owner's snapshot names, so another account never sees them.
 const talks = new Map<string, Talk>(), sent = new Map<string, Sent[]>();
@@ -45,9 +46,10 @@ function useCall() {
 }
 
 type Account = Pick<Data, 'amp' | 'workspace'>;
-function launchOf(item: RecordItem, {amp, workspace}: Account) {
-  const launch = launches.get(item.uuid);
-  return launch && amp && launch.account === workspace(item.scope)?.version && launch.before === amp[item.uuid] ? launch : undefined;
+const launchKey = (item: RecordItem, {workspace}: Account) => workspace(item.scope)?.version + ' ' + item.uuid;
+function launchOf(item: RecordItem, account: Account) {
+  const launch = launches.get(launchKey(item, account)), {amp} = account;
+  return launch && amp && launch.before === amp[item.uuid] ? launch : undefined;
 }
 /** The person's thread on a record, and a start that has not become one yet. A failed one takes no thread away. */
 export function useRun(item: RecordItem) {
@@ -61,27 +63,38 @@ export function ConnectAmp() {
   return <a href={(cloudUrl ?? '') + '/account#amp'} target="_blank" rel="noreferrer">Connect Amp</a>;
 }
 
-/** Starts an agent on a record. Its conversation opens at once where the record is on screen. Answers why it did not start. */
+/** Starts an agent on a record, and `opens` its conversation at once where the record is on screen. Answers why it did not start. */
 export function useLaunch() {
   const account = useProjects(), call = useCall();
-  return async (item: RecordItem, {agent, prompt, project}: Pick<Launch, 'agent' | 'prompt' | 'project'>) => {
+  return async (item: RecordItem, {agent, prompt, project}: Pick<Launch, 'agent' | 'prompt' | 'project'>, opens = true) => {
     if (isStarting(item, account)) return;
-    const launch: Launch = {account: account.workspace(item.scope)?.version, agent, prompt, project, before: account.amp?.[item.uuid]};
-    put(launches, item.uuid, launch);
-    if (isOpen(item)) {
+    const launch: Launch = {agent, prompt, project, before: account.amp?.[item.uuid]}, key = launchKey(item, account);
+    put(launches, key, launch);
+    if (opens && isOpen(item)) {
       history.replaceState(history.state, '', location.pathname + location.search + '#agent');
       dispatchEvent(new Event('hashchange'));
     }
     try {
       const {url} = await call(item, 'start', {operation: crypto.randomUUID(), agent, prompt, project});
-      put(launches, item.uuid, {...launch, url});
+      put(launches, key, {...launch, url});
       void wake();
     } catch (error) {
       const problem = problemOf(error);
-      put(launches, item.uuid, {...launch, problem});
+      put(launches, key, {...launch, problem});
       return problem;
     }
   };
+}
+
+/** Only a read of its thread tells that an agent failed. While one of this person works, Oner Cloud looks once a minute, whatever is on screen. */
+export function useWatch() {
+  const {amp, items, workspace} = useProjects(), at = items.find(item => item.working && amp?.[item.uuid] && item.working.holder === workspace(item.scope)?.writer);
+  const team = at && workspace(at.scope)?.version;
+  useEffect(() => {
+    if (!team) return;
+    const timer = setInterval(() => { if (!document.hidden) void post('/api/runs', {action: 'check', team}).then(() => wake(), () => {}); }, 60_000);
+    return () => clearInterval(timer);
+  }, [team]);
 }
 
 // The input at the bottom of the page writes to the agent while its conversation is on screen.
@@ -194,16 +207,16 @@ export function AgentTalk({item}: {item: RecordItem}) {
 const longestText = 20_000;
 /** What the input needs to write to the agent of a record instead of commenting on it. */
 export function useAgentBox(item?: RecordItem) {
-  const call = useCall(), {workspace} = useProjects(), {failed} = useDesk(), {thread, launch} = useRun(item ?? {uuid: ''} as RecordItem), talk = useHeard(() => talks.get(thread ?? '')), on = useTalking();
+  const call = useCall(), data = useProjects(), {failed} = useDesk(), {thread, launch} = useRun(item ?? {uuid: ''} as RecordItem), talk = useHeard(() => talks.get(thread ?? '')), on = useTalking();
   const [stopping, stop] = useState(false);
   if (!on || !item || !thread && !launch) return;
   const executor = nameOf(item, launch, talk), name = agentOf(executor);
-  return {name, account: workspace(item.scope)?.version, ready: !!thread, start: <span className="o-type" aria-hidden="true"><Agent name={executor} size={20}/></span>,
+  return {name, account: data.workspace(item.scope)?.version, ready: !!thread, start: <span className="o-type" aria-hidden="true"><Agent name={executor} size={20}/></span>,
     async send(operation: string, text: string) {
       if (text.length > longestText) throw new Error(`Amp takes up to ${longestText.toLocaleString('en')} characters at once. This message has ${text.length.toLocaleString('en')}.`);
       const set = (change: (all: Sent[]) => Sent[]) => put(sent, thread!, change(sent.get(thread!) ?? []));
       // The person goes on here, so a start that failed is over.
-      if (launch?.problem) put(launches, item.uuid);
+      if (launch?.problem) put(launches, launchKey(item, data));
       set(all => [...all, {operation, text}]);
       requestAnimationFrame(() => { const page = scroller(); if (page) page.scrollTop = page.scrollHeight; });
       try {

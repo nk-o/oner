@@ -312,9 +312,10 @@ uuid. A refusal answers `{ status, reason, error }`; `reason: "not_connected"` m
 | --- | --- | --- |
 | `start` | `operation`, `agent` (`amp` or `claude`), `prompt`, `project?`, a project in Amp that the record's project names | `{ url }`. The record goes to `In progress` and shows Working. A record another agent works on answers 409. |
 | `talk` | `cursor?` | `{ url, executor, state, entries, cursor, more }` of the newest thread. `executor` is the agent of that thread, also while another one has the record. A thread that is archived or stopped on an error ends its session on the record. |
+| `check` | without `record` | `{}`. Ends the sessions of this member's threads that are archived or stopped on an error. The page asks once a minute while an agent of theirs works. |
 | `say` | `url`, `operation`, `text` | `{ id }` of the message. The same `operation` adds it once. |
 | `stop` | `url` | `{}`. Stops the agent and ends its sessions on the record. |
-| `answer` | `answer`, the id of the comment that answered | `{ told }`: `true` once the thread that asked has the answer, `false` when no thread of this member in Amp ended its work with that question. When Amp takes no message for the thread, the refusal says why. |
+| `answer` | `answer`, the id of the comment that answered | `{ told }`: `true` once the thread that asked has the answer, `false` when no thread of this member in Amp ended its work with that question, or the task is closed, paused or archived. When Amp takes no message for the thread, the refusal says why. |
 
 `state` is `starting`, `working`, `idle`, `awaiting_approval`, `error` or `archived`. An entry is
 `{ id, by, text, steps, at }`: `by` is `me`, `agent` or `other`, which stands for coworkers, automations and

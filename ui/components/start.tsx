@@ -62,8 +62,8 @@ function useStarters(item: RecordItem): Starter[] {
 /** The repositories of a record's project with the project each has in Amp, and the one the person picked among several. */
 function useRepos() {
   const {projectFor} = useProjects();
-  return (item: RecordItem) => {
-    const inAmp = new Map((projectFor(item.project)?.links ?? []).flatMap(({url, amp}) => { const name = /^https:\/\/(?:www\.)?github\.com\/([\w.-]+\/[\w.-]+?)(?:\.git)?\/?$/i.exec(url)?.[1]; return name ? [[name, amp] as const] : []; }));
+  return (item: RecordItem, from = projectFor) => {
+    const inAmp = new Map((from(item.project)?.links ?? []).flatMap(({url, amp}) => { const name = /^https:\/\/(?:www\.)?github\.com\/([\w.-]+\/[\w.-]+?)(?:\.git)?\/?$/i.exec(url)?.[1]; return name ? [[name, amp] as const] : []; }));
     const repos = [...inAmp.keys()], place = 'start-repo:' + item.project, before = kept(place);
     return {inAmp, repos, place, repo: repos.length > 1 ? repos.find(r => r === before) : repos[0]};
   };
@@ -77,23 +77,23 @@ export function useStartAll(list: RecordItem[]) {
   const agent: Runner = kept('start') === 'claude-amp' ? 'claude' : 'amp', name = runners[agent], label = 'Start in ' + name;
   return {label, async run() {
     show({text: ready.length > 1 ? `Starting ${ready.length} tasks in ${name}…` : `Starting ${name}…`});
-    const refused = new Map<string, {ids: string[]; reason?: string}>();
+    const refused = new Map<string, {ids: string[]; reason?: string}>(), left = asks.map(item => item.id), changed: string[] = [];
     let done = 0;
     for (const item of ready) {
       // The person may have started this one, or done with it, while those before it were on their way.
       const now = snapshot(), own = now?.items.find(i => i.uuid === item.uuid && i.scope === item.scope);
-      if (!now || !own || !idle(own, now) || now.amp?.[item.uuid] !== amp![item.uuid]) continue;
-      const {repo, inAmp} = where(item), problem = await start(item, {agent, prompt: told(links.prompt(item), repo), project: inAmp.get(repo ?? '')});
+      if (!now || !own || !idle(own, now) || now.amp?.[item.uuid] !== amp![item.uuid]) { changed.push(item.id); continue; }
+      const {repo, repos, inAmp} = where(own, now.projectFor);
+      if (!repo && repos.length) { left.push(item.id); continue; }
+      // The page stays as it is: the person may be writing on this very task by now.
+      const problem = await start(own, {agent, prompt: told(links.prompt(own), repo), project: inAmp.get(repo ?? '')}, false);
       if (problem) refused.set(problem.text, {reason: problem.reason, ids: [...refused.get(problem.text)?.ids ?? [], item.id]});
       else done++;
     }
-    const total = done + [...refused.values()].flatMap(({ids}) => ids).length + asks.length;
-    if (!total) return show({text: 'Already started'});
     const [one] = ready, connect = [...refused.values()].some(({reason}) => reason === 'not_connected');
-    if (list.length === 1) return show(refused.size ? {alert: true, text: [...refused.keys()][0], connect, href: talkPath(one)} : {text: name + ' started', href: talkPath(one)});
-    const left = asks.map(item => item.id).join(', ');
-    show({alert: !!refused.size || !!left, connect, text: [`${done} of ${total} started in ${name}`, ...[...refused].map(([text, {ids}]) => ids.join(', ') + ': ' + text),
-      left && left + (asks.length > 1 ? ' need' : ' needs') + ' a repository. Start from the task to choose it'].filter(Boolean).join('. ')});
+    if (list.length === 1 && !left.length && !changed.length) return show(refused.size ? {alert: true, text: [...refused.keys()][0], connect, href: talkPath(one)} : {text: name + ' started', href: talkPath(one)});
+    show({alert: !!refused.size || !!left.length, connect, text: [`${done} of ${ready.length + asks.length} started in ${name}`, ...[...refused].map(([text, {ids}]) => ids.join(', ') + ': ' + text),
+      changed.length && changed.join(', ') + ' changed meanwhile', left.length && left.join(', ') + (left.length > 1 ? ' need' : ' needs') + ' a repository. Start from the task to choose it'].filter(Boolean).join('. ')});
   }};
 }
 

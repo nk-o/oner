@@ -183,8 +183,48 @@ test('several starts leave out a task the person started and stopped meanwhile',
   await page.getByRole('link', { name: 'Open in Amp' }).waitFor();
   await page.getByRole('button', { name: 'Start in Amp' }).waitFor();
   first();
-  await page.getByText('1 of 1 started in Amp').waitFor();
+  await page.getByText('1 of 2 started in Amp. T-2 changed meanwhile').waitFor();
   assert.deepEqual(asked('start').map(call => call.record), ['u-1', 'u-2']);
+});
+
+test('a start that waited its turn leaves the page to the person writing on it', chromiumTest, async t => {
+  let first;
+  const { page, data, asked } = await open(t, { tasks: [{}, {}], runs: {
+    start: async ({ record }) => {
+      if (record === 'u-1') await new Promise(done => { first = done; });
+      data.amp[record] = thread(record);
+      data.items[Number(record.at(-1)) - 1].working = working('Rae');
+      return { url: thread(record) };
+    },
+  } });
+  await page.goto(origin + '/');
+  await page.clock.install();
+  await page.getByRole('link', { name: 'Backlog' }).click();
+  for (const n of [1, 2]) await page.getByRole('button', { name: 'Select Task ' + n }).click();
+  await page.getByRole('toolbar').getByRole('button', { name: 'Start in Amp' }).click();
+  await page.getByRole('link', { name: /Task 2/ }).first().click();
+  const field = page.getByRole('textbox', { name: 'Comment' });
+  await field.pressSequentially('Keep the ');
+  // By its turn the task is in a project with another repository.
+  data.items[1].project = shop;
+  data.projects[1].links.pop();
+  await page.evaluate(() => dispatchEvent(new Event('focus')));
+  await page.locator('.o-beside').getByText('Shop').waitFor();
+  first();
+  await page.getByRole('tab', { name: 'Agent' }).waitFor();
+  await field.pressSequentially('dark border');
+  assert.equal(await field.inputValue(), 'Keep the dark border');
+  assert.equal(new URL(page.url()).hash, '');
+  assert.match(asked('start')[1].prompt, /acme\/shop$/);
+  assert.equal(asked('start')[1].project, 'orchard/shop');
+  // Nobody reads the conversation, so Oner Cloud is asked now and then whether the agents still work.
+  await page.getByText('2 of 2 started in Amp').waitFor();
+  await page.locator('.o-beside').getByText('Your Amp').waitFor();
+  assert.equal(asked('check').length, 0);
+  const check = page.waitForRequest(request => request.postDataJSON()?.action === 'check');
+  await page.clock.runFor(61_000);
+  assert.equal((await check).postDataJSON().team, 'v1');
+  assert.equal(asked('talk').length, 0);
 });
 
 test('a refused start keeps the conversation the task has', chromiumTest, async t => {
@@ -268,17 +308,18 @@ test('a thread that comes later leaves the person on the tab they are on', chrom
   assert.equal(await page.getByRole('tab', { name: 'Task' }).getAttribute('aria-selected'), 'true');
 });
 
-test('an answer that drops the task stays with it, and one Amp refuses says so', chromiumTest, async t => {
+test('an answer no agent takes says so only when Amp refused it', chromiumTest, async t => {
   const question = { id: 'q-1', text: 'Go on?', choices: [{ label: 'Drop it', status: 'Canceled' }], author: 'Rae', executor: 'Amp', askedAt: new Date().toISOString() };
-  const { page, asked } = await open(t, { tasks: [{ status: 'Needs decision', question }, { status: 'Needs decision', question: { ...question, id: 'q-2', choices: [{ label: 'Go on' }] } }],
-    amp: { 'u-1': thread(1), 'u-2': thread(2) }, runs: { answer: () => ({ status: 409, error: 'This thread is archived in Amp' }) } });
+  const { page } = await open(t, { tasks: [{ status: 'Needs decision', question }, { status: 'Needs decision', question: { ...question, id: 'q-2', choices: [{ label: 'Go on' }] } }],
+    amp: { 'u-1': thread(1), 'u-2': thread(2) }, runs: { answer: ({ record }) => record === 'u-1' ? { told: false } : { status: 409, error: 'This thread is archived in Amp' } } });
   await page.goto(origin + '/task/T-1');
   await page.getByRole('button', { name: 'Drop it' }).click();
   await page.getByText('Dropped').waitFor();
+  await page.waitForTimeout(100);
+  assert.match(await page.locator('.o-toast').innerText(), /^Dropped/);
   await page.goto(origin + '/task/T-2');
   await page.getByRole('button', { name: 'Go on' }).click();
   await page.getByText('Your answer is saved, but Amp did not get it. This thread is archived in Amp').waitFor();
-  assert.deepEqual(asked('answer').map(call => call.record), ['u-2']);
 });
 
 test('without Amp the agents open as before, and the menu offers to connect it', chromiumTest, async t => {
