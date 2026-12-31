@@ -550,6 +550,19 @@ function useDeskState() {
     return stale;
   }
 
+  /** Puts back what an agent changed itself. Answers those the task has moved on from. */
+  async function putBack(p: Pending) {
+    const back = {item: p.item, changes: p.before, before: p.changes};
+    let stale = false;
+    const saving = change(data => withItems({...data, settled: data.settled?.filter(s => proposalKey(s) !== proposalKey(p))}, new Map(stale ? [] : [[recordKey(p), i => edited(i, p.before)]])), async () => {
+      const answer = await post('/api/projects', {action: 'decide', team: workspace(p.scope)!.version, undo: [p.id]});
+      stale = !!answer.stale.length;
+      return {done: stale ? [] : [back], problem: stale ? 'Changed meanwhile, so nothing was put back.' : undefined};
+    }, true).catch(error => ({done: [], problem: (error as Error).message}));
+    remember('Put back · ' + p.item.title, [back], saving);
+    await saving;
+  }
+
   async function patch(list: RecordItem[], values: Values | ((i: RecordItem) => Values), text?: string, queued: RecordItem[] = []) {
     const batch = changesFor(list.filter(canEdit), values);
     if (!text) {
@@ -925,7 +938,7 @@ function useDeskState() {
   return {writer, isMe, toast, show, pause, resume, commands, failed, track, outdate, copy, manual, setManual, sorting, sort, naming, setNaming, chosen, clear: () => setChosen(new Set()),
     choose: (ids: string[], on: boolean) => setChosen(set => { const next = new Set(set); for (const id of ids) on ? next.add(id) : next.delete(id); return next; }),
     next, isNext, canQueue, backlog, unsorted, here, theirs, matching, pile, writable, home, canEdit, canHide, family, patch, set, restore, arrange, landed, writes, toNext, fromNext, reorder, answer, create, put, say, hold, write, file, addTo,
-    lit, light, pickedTask, decide, decides, notes, noteField, offer, addNotes, editNote, removeNote, noteProject, noteToTask, named, unprefixed};
+    lit, light, pickedTask, decide, decides, putBack, notes, noteField, offer, addNotes, editNote, removeNote, noteProject, noteToTask, named, unprefixed};
 }
 
 export function DeskProvider({children}: {children: ReactNode}) {

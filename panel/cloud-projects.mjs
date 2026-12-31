@@ -33,8 +33,8 @@ export async function cloudProjects({ item, map } = {}) {
   if (status === 'expired') return { status, warning: expired };
   try {
     const query = { ...(item && { item, scope: cloudScope() }), ...(map && { map }) };
-    const { projects, groups, order, teamOrder, items, workspaces, next, notes, proposals } = await api('GET', '/api/projects', { query, headers: { 'x-profile': 'oner' }, held });
-    return { status, projects, groups, order, teamOrder, items, workspaces, next, notes, proposals };
+    const { projects, groups, order, teamOrder, items, workspaces, next, notes, proposals, settled } = await api('GET', '/api/projects', { query, headers: { 'x-profile': 'oner' }, held });
+    return { status, projects, groups, order, teamOrder, items, workspaces, next, notes, proposals, settled };
   } catch (error) {
     if (!(error instanceof CloudRefusal)) throw error;
     if (error.code === 'session_expired') return { status: 'expired', warning: expired };
@@ -138,8 +138,8 @@ export async function cloudWrite(body) {
       return { id: body.project };
     }
     if (body.action === 'decide') {
-      const { accept, reject, reopen } = body;
-      return await api('POST', '/api/proposals/decide', { body: { accept, reject, reopen } });
+      const { accept, reject, reopen, undo } = body;
+      return await api('POST', '/api/proposals/decide', { body: { accept, reject, reopen, undo } });
     }
     // The sections of a project's documents in order, and where the documents of each one left out go.
     if (body.action === 'sections') {
